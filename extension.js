@@ -29,6 +29,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { _ } from './translations.js';
 import { PrayaIndicator } from './indicator.js';
 import { PrayaTaskbar } from './taskbar.js';
+import { PrayaWorkspacePane } from './workspacePane.js';
+import { workspaceCounterText } from './workspaceState.js';
 import { connectClickHandler } from './touch-helper.js';
 import {
     POWER_INDICATOR_RETRY_MS,
@@ -127,8 +129,9 @@ export default class PrayaExtension extends Extension {
             track_hover: true,
         });
         // Inner: wallpaper thumbnail with margin
-        this._showDesktopButton = new St.Bin({
+        this._showDesktopButton = new St.Widget({
             style_class: 'praya-show-desktop-button',
+            layout_manager: new Clutter.BinLayout(),
             reactive: false,
         });
         // Dims the wallpaper slightly; cleared while the desktop is shown.
@@ -143,10 +146,20 @@ export default class PrayaExtension extends Extension {
             opacity: 76,
         });
         this._showDesktopButton.add_child(this._showDesktopOverlay);
+        this._workspaceCounterLabel = new St.Label({
+            style_class: 'praya-show-desktop-counter',
+            text: '1',
+            reactive: false,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._showDesktopButton.add_child(this._workspaceCounterLabel);
         this._showDesktopHoverArea.set_child(this._showDesktopButton);
         this._showDesktopActive = false;
         this._showDesktopHoverHandled = false;
         this._showDesktopHoverActivate = this._servicesConfig.showDesktopHoverActivate || false;
+        this._workspacePane = null;
+        this._workspacePaneSignalIds = null;
         this._showDesktopHoverArea.connect('notify::hover', (actor) => {
             if (!this._showDesktopHoverActivate) return;
             if (actor.hover && !this._showDesktopHoverHandled) {
@@ -166,16 +179,36 @@ export default class PrayaExtension extends Extension {
                 });
             }
         });
-        // Click/touch handler for show desktop (works regardless of hover setting)
+        // Left-click opens the workspace pane; right-click keeps the old
+        // show-desktop action available without changing the hover setting.
         connectClickHandler(this._showDesktopHoverArea, () => {
-            this._toggleShowDesktop();
-            this._showDesktopOverlay.ease({
-                opacity: this._showDesktopActive ? 0 : 76,
-                duration: 150,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            });
+            this._toggleWorkspacePane();
+        }, {
+            onRightClick: () => {
+                this._toggleShowDesktop();
+                this._showDesktopOverlay.ease({
+                    opacity: this._showDesktopActive ? 0 : 76,
+                    duration: 150,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                });
+            },
         });
         Main.panel._rightBox.add_child(this._showDesktopHoverArea);
+
+        // Keep the active workspace counter and the pane in sync.
+        this._workspaceManager = global.workspace_manager;
+        this._workspacePaneSignalIds = [
+            this._workspaceManager.connect('active-workspace-changed', () => {
+                this._updateWorkspaceCounter();
+            }),
+            this._workspaceManager.connect('notify::n-workspaces', () => {
+                this._updateWorkspaceCounter();
+            }),
+            this._workspaceManager.connect('workspaces-reordered', () => {
+                this._updateWorkspaceCounter();
+            }),
+        ];
+        this._updateWorkspaceCounter();
         GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._setShowDesktopWallpaper();
             return GLib.SOURCE_REMOVE;
@@ -732,6 +765,8 @@ export default class PrayaExtension extends Extension {
         } else {
             panelBox.set_position(monitor.x, monitor.y);
         }
+
+        this._workspacePane?.refresh();
     }
 
     setPanelPosition(position) {
@@ -2269,6 +2304,40 @@ export default class PrayaExtension extends Extension {
         this._showDesktopHoverActivate = enabled;
     }
 
+    _updateWorkspaceCounter() {
+        if (!this._workspaceCounterLabel)
+            return;
+
+        let index = global.workspace_manager.get_active_workspace_index();
+        this._workspaceCounterLabel.text = workspaceCounterText(index);
+    }
+
+    _toggleWorkspacePane() {
+        if (this._workspacePane?.isOpen) {
+            this._workspacePane.close();
+            return;
+        }
+
+        if (!this._workspacePane) {
+            this._workspacePane = new PrayaWorkspacePane();
+            this._workspacePane.connect('notify::visible', () => {
+                if (!this._showDesktopHoverArea || !this._workspacePane)
+                    return;
+
+                if (this._workspacePane.visible)
+                    this._showDesktopHoverArea.add_style_class_name('praya-show-desktop-workspaces-open');
+                else
+                    this._showDesktopHoverArea.remove_style_class_name('praya-show-desktop-workspaces-open');
+            });
+            Main.layoutManager.addTopChrome(this._workspacePane);
+        }
+
+        this._workspacePane.open({
+            panelPosition: this._panelPosition || 'top',
+            ignoreActor: this._showDesktopHoverArea,
+        });
+    }
+
     _toggleShowDesktop() {
         let workspace = global.workspace_manager.get_active_workspace();
         let windows = global.get_window_actors()
@@ -2467,11 +2536,30 @@ export default class PrayaExtension extends Extension {
         }
         this._colorSchemeSettings = null;
 
+        if (this._workspaceManager && this._workspacePaneSignalIds) {
+            for (let id of this._workspacePaneSignalIds) {
+                try {
+                    this._workspaceManager.disconnect(id);
+                } catch (e) {
+                    // Ignore a manager that is already gone during shutdown.
+                }
+            }
+            this._workspacePaneSignalIds = null;
+            this._workspaceManager = null;
+        }
+
+        if (this._workspacePane) {
+            let pane = this._workspacePane;
+            this._workspacePane = null;
+            pane.destroy();
+        }
+
         if (this._showDesktopHoverArea) {
             this._showDesktopHoverArea.destroy();
             this._showDesktopHoverArea = null;
             this._showDesktopButton = null;
             this._showDesktopOverlay = null;
+            this._workspaceCounterLabel = null;
         }
 
         if (this._taskbar) {

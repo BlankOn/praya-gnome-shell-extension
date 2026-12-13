@@ -268,8 +268,8 @@
 
 /* Show Desktop - inner wallpaper thumbnail */
 .praya-show-desktop-button {
-    min-width: 32px;
-    max-width: 32px;
+    min-width: 34px;
+    max-width: 34px;
     min-height: 20px;
     max-height: 20px;
     margin: 5px 4px;
@@ -281,6 +281,100 @@
 .praya-show-desktop-overlay {
     background-color: rgba(0, 0, 0, 1);
     border-radius: 2px;
+}
+
+/* Active workspace number over the Show Desktop thumbnail */
+.praya-show-desktop-counter {
+    color: #ffffff;
+    font-size: 0.72em;
+    font-weight: bold;
+    padding: 0 2px;
+    border-radius: 4px;
+    background-color: rgba(0, 0, 0, 0.65);
+}
+
+.praya-show-desktop-workspaces-open {
+    background-color: rgba(255, 255, 255, 0.15);
+    border-radius: 6px;
+}
+
+/* Workspace pane */
+.praya-workspace-pane {
+    background-color: #2d2d2d;
+    border-radius: 16px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.praya-workspace-header {
+    background-color: #383838;
+    padding: 0 16px;
+    height: 50px;
+    border-bottom: 1px solid #404040;
+    border-radius: 16px 16px 0 0;
+}
+
+.praya-workspace-header-label {
+    color: #ffffff;
+    font-weight: bold;
+    font-size: 1.1em;
+}
+
+.praya-workspace-scroll {
+    background-color: transparent;
+    padding: 0;
+}
+
+.praya-workspace-list {
+    padding: 10px;
+    spacing: 10px;
+}
+
+.praya-workspace-card {
+    background-color: #383838;
+    border: 2px solid transparent;
+    border-radius: 12px;
+    padding: 6px;
+    transition: background-color 150ms, border-color 150ms;
+}
+
+.praya-workspace-card:hover {
+    background-color: #444444;
+}
+
+.praya-workspace-card-active {
+    border-color: #3584e4;
+    background-color: #404040;
+}
+
+.praya-workspace-card-box {
+    spacing: 6px;
+}
+
+.praya-workspace-preview {
+    background-color: #1e1e1e;
+    border-radius: 8px;
+}
+
+.praya-workspace-card-row {
+    spacing: 6px;
+}
+
+.praya-workspace-label {
+    color: #ffffff;
+    font-size: 0.9em;
+}
+
+.praya-workspace-remove {
+    color: #cccccc;
+    padding: 4px;
+    border-radius: 10px;
+    background-color: transparent;
+    transition: background-color 150ms;
+}
+
+.praya-workspace-remove:hover {
+    background-color: rgba(255, 255, 255, 0.15);
+    color: #ffffff;
 }
 
 .praya-taskbar {
