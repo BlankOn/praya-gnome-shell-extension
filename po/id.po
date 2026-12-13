@@ -563,6 +563,18 @@ msgstr ""
 msgid "API Key (optional)"
 msgstr "Kunci API (opsional)"
 
+#: workspacePane.js
+msgid "Workspaces"
+msgstr "Ruang Kerja"
+
+#: workspacePane.js
+msgid "Workspace %d"
+msgstr "Ruang Kerja %d"
+
+#: workspacePane.js
+msgid "Remove Workspace"
+msgstr "Hapus Ruang Kerja"
+
 #~ msgid "Icon size"
 #~ msgstr "Ukuran ikon"
 
