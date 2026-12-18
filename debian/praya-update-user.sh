@@ -62,4 +62,17 @@ rm -rf "$OLD"
 # Only recorded after a complete, successful install, so a failed or
 # interrupted update is retried on the next login.
 echo "$PKG_VERSION" > "$VERSION_FILE"
-gnome-extensions enable "$EXT_NAME" 2>/dev/null || true
+# Praya and Kancil (Praya for children) cannot be on together: the one
+# turned on last turns the other off (rivals.js). An update of Praya leaves
+# Kancil on when the user chose it.
+kancil_chosen() {
+    current=$(gsettings get org.gnome.shell enabled-extensions 2>/dev/null) || return 1
+    case "$current" in
+        *"'kancil@blankonlinux.id'"*|*"'kancil-generic@blankonlinux.id'"*) return 0 ;;
+    esac
+    return 1
+}
+
+if ! kancil_chosen; then
+    gnome-extensions enable "$EXT_NAME" 2>/dev/null || true
+fi

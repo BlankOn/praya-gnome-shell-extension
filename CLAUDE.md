@@ -93,3 +93,12 @@ the same source via `debian/install-extension.sh`.
   plus the BlankOn updater and gschema override. It then refreshes the
   per-user copy, which GNOME Shell prefers over the system one. The next
   package upgrade overwrites these files.
+
+## Kancil
+
+Kancil (Praya for children, repository `kancil-gnome-shell-extension`) is
+a fork of this extension. Both may be installed, but only one may be on:
+**`rivals.js`** (the same file is in Kancil) keeps whichever was turned on
+last, the one further down `enabled-extensions`, and turns the other off.
+After an update, `praya-update-user.sh` does not turn Praya on when Kancil
+is on.
