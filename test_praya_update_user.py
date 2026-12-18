@@ -129,9 +129,32 @@ class UpdateUserTest(unittest.TestCase):
         # The updater calls these; stub them so the test does not touch the
         # real package database or session bus.
         _write(os.path.join(self.bin, 'dpkg-query'), '#!/bin/sh\necho 9.9.9-1\n')
-        _write(os.path.join(self.bin, 'gnome-extensions'), '#!/bin/sh\nexit 0\n')
+        _write(os.path.join(self.bin, 'gnome-extensions'),
+               '#!/bin/sh\necho "$*" >> "$(dirname "$0")/../calls.log"\nexit 0\n')
+        # No extensions on, and never the user's real settings.
+        self._enabled_list('@as []')
         for name in ('dpkg-query', 'gnome-extensions'):
             os.chmod(os.path.join(self.bin, name), 0o755)
+
+    def _enabled_list(self, value):
+        path = os.path.join(self.bin, 'gsettings')
+        _write(path, f'#!/bin/sh\n[ "$1" = get ] && echo "{value}"\nexit 0\n')
+        os.chmod(path, 0o755)
+
+    def _calls(self):
+        path = os.path.join(self.tmp, 'calls.log')
+        return _read(path).splitlines() if os.path.exists(path) else []
+
+    def test_update_enables_praya(self):
+        result = self._run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('enable praya@blankonlinux.id', self._calls())
+
+    def test_update_leaves_a_chosen_kancil_on(self):
+        self._enabled_list("['kancil@blankonlinux.id']")
+        result = self._run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('enable praya@blankonlinux.id', self._calls())
 
     def _run(self, limit_file_size=False, **env_overrides):
         env = dict(os.environ)
