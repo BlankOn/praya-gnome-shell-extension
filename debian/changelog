@@ -1,3 +1,11 @@
+praya-gnome-shell-extension (0.1.52-1) sinambung; urgency=medium
+
+  * Apps no longer hang at the spinning cursor after logging out and in
+    again: a portal service left over from the previous session (an app
+    started it again while logging out) is restarted at login.
+
+ -- BlankOn Linux <blankon-dev@googlegroups.com>  Tue, 22 Dec 2026 21:20:46 +0700
+
 praya-gnome-shell-extension (0.1.51-1) sinambung; urgency=medium
 
   * Only one of Praya and Kancil (Praya for children) is on at a time:

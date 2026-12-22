@@ -30,6 +30,7 @@ import { _ } from './translations.js';
 import { extensionsToDisable, rivalsOf } from './rivals.js';
 import { PrayaIndicator } from './indicator.js';
 import { PrayaTaskbar } from './taskbar.js';
+import { repairLeftoverPortal } from './sessionRepair.js';
 import { connectClickHandler } from './touch-helper.js';
 import {
     POWER_INDICATOR_RETRY_MS,
@@ -52,6 +53,12 @@ export default class PrayaExtension extends Extension {
         // Praya and Kancil cannot be on together: the one turned on last
         // wins (see rivals.js).
         this._watchRivals();
+        // Apps hang at the spinner when a previous session left its portal
+        // behind (see sessionRepair.js). Once per shell.
+        if (!this._portalChecked) {
+            this._portalChecked = true;
+            repairLeftoverPortal();
+        }
         // Load services configuration
         this._loadServicesConfig();
 
