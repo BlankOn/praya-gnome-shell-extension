@@ -73,6 +73,19 @@ class StartButtonDefaultsTest(unittest.TestCase):
             self.assertTrue(name.endswith('-symbolic'), name)
 
 
+class PanelHeightTest(unittest.TestCase):
+    def test_default_is_the_normal_height(self):
+        self.assertEqual(prefs.DEFAULT_SERVICES_CONFIG['panelHeight'], 100)
+
+    def test_limits_match_the_shell_side(self):
+        with open(os.path.join(_HERE, 'panelHeight.js')) as f:
+            js = f.read()
+        for name in ('PANEL_HEIGHT_MIN', 'PANEL_HEIGHT_MAX'):
+            match = re.search(rf'export const {name} = (\d+);', js)
+            self.assertIsNotNone(match, name)
+            self.assertEqual(getattr(prefs, name), int(match.group(1)))
+
+
 class ContributorsTest(unittest.TestCase):
     def test_contributors_are_well_formed(self):
         self.assertGreater(len(prefs.CONTRIBUTORS), 0)

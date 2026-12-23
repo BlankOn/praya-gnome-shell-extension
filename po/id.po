@@ -321,6 +321,14 @@ msgstr "Bawah"
 msgid "Floating panel"
 msgstr "Panel mengambang"
 
+#: praya-preferences.py
+msgid "Panel height"
+msgstr "Tinggi panel"
+
+#: praya-preferences.py
+msgid "Height of the panel, from 100% (normal) to 200%."
+msgstr "Tinggi panel, dari 100% (normal) hingga 200%."
+
 #: praya-preferences.py:293
 msgid "Search"
 msgstr "Pencarian"

@@ -144,6 +144,11 @@ SEARCH_ENGINE_LABELS = {
     'custom': _('Custom'),
 }
 
+# Panel height, in percent of the shell theme's own height. Keep in sync with
+# panelHeight.js (see test_praya_preferences.py for the consistency check).
+PANEL_HEIGHT_MIN = 100
+PANEL_HEIGHT_MAX = 200
+
 DEFAULT_SERVICES_CONFIG = {
     'ai': False,
     'posture': False,
@@ -157,6 +162,7 @@ DEFAULT_SERVICES_CONFIG = {
     'floatingPanel': True,
     'panelPosition': 'top',
     'panelOpacity': 100,
+    'panelHeight': PANEL_HEIGHT_MIN,
     'searchEngine': DEFAULT_SEARCH_ENGINE,
     'searchEngineCustomUrl': '',
     'startButton': {
@@ -386,6 +392,22 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._floating_row.set_active(self._services.get('floatingPanel', True))
         self._floating_row.connect('notify::active', self._on_floating_changed)
         panel_group.add(self._floating_row)
+
+        # Panel height
+        self._height_row = Adw.SpinRow(
+            title=_('Panel height'),
+            subtitle=_('Height of the panel, from 100% (normal) to 200%.'),
+        )
+        self._height_row.set_digits(0)
+        self._height_row.set_adjustment(Gtk.Adjustment(
+            value=float(self._services.get('panelHeight', PANEL_HEIGHT_MIN)),
+            lower=PANEL_HEIGHT_MIN,
+            upper=PANEL_HEIGHT_MAX,
+            step_increment=5,
+            page_increment=10,
+        ))
+        self._height_row.connect('notify::value', self._on_height_changed)
+        panel_group.add(self._height_row)
 
         # Panel opacity
         self._opacity_row = Adw.SpinRow(
@@ -894,6 +916,10 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
 
     def _on_floating_changed(self, row, _pspec):
         self._services['floatingPanel'] = row.get_active()
+        self._save_services()
+
+    def _on_height_changed(self, row, _pspec):
+        self._services['panelHeight'] = int(row.get_value())
         self._save_services()
 
     def _on_opacity_changed(self, row, _pspec):

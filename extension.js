@@ -30,6 +30,7 @@ import { _ } from './translations.js';
 import { extensionsToDisable, rivalsOf } from './rivals.js';
 import { PrayaIndicator } from './indicator.js';
 import { PrayaTaskbar } from './taskbar.js';
+import { panelHeightCss, withPanelStyle } from './panelHeight.js';
 import { repairLeftoverPortal } from './sessionRepair.js';
 import { connectClickHandler } from './touch-helper.js';
 import {
@@ -85,6 +86,7 @@ export default class PrayaExtension extends Extension {
         this._schedulePanelOpacityReapply();
         this._setupWorkAreaMargins();
         this._setupIconGeometryTracking();
+        this._watchPanelStyle();
         this._monitorsChangedId = Main.layoutManager.connect('monitors-changed', () => {
             this._applyPanelPosition(this._panelPosition || 'top');
             this._removeWorkAreaMargins();
@@ -271,6 +273,7 @@ export default class PrayaExtension extends Extension {
             floatingPanel: true,
             panelPosition: 'top',
             panelOpacity: 100,
+            panelHeight: 100,
             searchEngine: 'google',
             searchEngineCustomUrl: '',
             startButton: {
@@ -399,6 +402,10 @@ export default class PrayaExtension extends Extension {
                 this._indicator.setPanelOpacity(newConfig.panelOpacity ?? 100);
             this._applyPanelOpacity();
         }
+
+        // Apply panel height change
+        if (oldConfig.panelHeight !== newConfig.panelHeight)
+            this._applyPanelHeight();
 
         // Low-spec mode forces full opacity; restore the saved value when off.
         if (oldConfig.lowspecEnabled !== newConfig.lowspecEnabled) {
@@ -682,8 +689,76 @@ export default class PrayaExtension extends Extension {
         if (!Number.isFinite(percent)) percent = 100;
         percent = Math.min(100, Math.max(20, percent));
 
-        this._applyOpacity(Main.panel, '0, 0, 0', percent / 100);
+        this._applyPanelStyle(percent / 100);
         this._applyPopupOpacity(percent);
+    }
+
+    // The panel has a single inline style, holding both its background
+    // alpha and its height.
+    _applyPanelStyle(alpha) {
+        let background = alpha >= 1
+            ? ''
+            : `background-color: rgba(0, 0, 0, ${alpha.toFixed(2)});`;
+
+        // Drop our own height first, to read the one from the theme.
+        this._panelStyle = '';
+        Main.panel.set_style(background || null);
+        let height = panelHeightCss(
+            Main.panel.get_theme_node().get_length('height'),
+            this._servicesConfig?.panelHeight,
+            St.ThemeContext.get_for_stage(global.stage).scale_factor);
+        this._panelStyle = background + height;
+        this._restorePanelStyle();
+    }
+
+    // Put our style back when it is missing from the panel's inline style.
+    _restorePanelStyle() {
+        let current = Main.panel.get_style() ?? '';
+        let wanted = withPanelStyle(current, this._panelStyle);
+        if (wanted !== current)
+            Main.panel.set_style(wanted);
+    }
+
+    // Apply the panelHeight setting, and move what depends on the height.
+    _applyPanelHeight() {
+        this._applyPanelOpacity();
+        this._applyPanelPosition(this._panelPosition || 'top');
+        this._updateAllWindowsIconGeometry();
+    }
+
+    _watchPanelStyle() {
+        // GNOME's overview replaces the panel's inline style, and clears it
+        // after emitting 'hidden', so watch the style and not the overview.
+        this._panelStyleChangedId = Main.panel.connect('notify::style',
+            () => this._restorePanelStyle());
+
+        // The theme's panel height follows the font size, so work ours out
+        // again when the theme, the text size or the display scale changes.
+        this._themeContext = St.ThemeContext.get_for_stage(global.stage);
+        this._themeChangedId = this._themeContext.connect('changed', () => {
+            if (this._themeChangedIdleId) return;
+            this._themeChangedIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                this._themeChangedIdleId = null;
+                this._applyPanelHeight();
+                return GLib.SOURCE_REMOVE;
+            });
+        });
+    }
+
+    _unwatchPanelStyle() {
+        if (this._panelStyleChangedId) {
+            Main.panel.disconnect(this._panelStyleChangedId);
+            this._panelStyleChangedId = null;
+        }
+        if (this._themeChangedId) {
+            this._themeContext.disconnect(this._themeChangedId);
+            this._themeChangedId = null;
+        }
+        this._themeContext = null;
+        if (this._themeChangedIdleId) {
+            GLib.source_remove(this._themeChangedIdleId);
+            this._themeChangedIdleId = null;
+        }
     }
 
     // Background-only alpha helper: text, icons and controls stay fully
@@ -2501,6 +2576,7 @@ export default class PrayaExtension extends Extension {
         }
 
         // Restore panel to default state
+        this._unwatchPanelStyle();
         this._removeIconGeometryTracking();
         if (this._monitorsChangedId) {
             Main.layoutManager.disconnect(this._monitorsChangedId);

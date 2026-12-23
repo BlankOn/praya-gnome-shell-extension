@@ -318,6 +318,14 @@ msgstr ""
 msgid "Floating panel"
 msgstr ""
 
+#: praya-preferences.py
+msgid "Panel height"
+msgstr ""
+
+#: praya-preferences.py
+msgid "Height of the panel, from 100% (normal) to 200%."
+msgstr ""
+
 #: praya-preferences.py:293
 msgid "Search"
 msgstr ""
