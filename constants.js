@@ -7,7 +7,7 @@
 import GLib from 'gi://GLib';
 
 // Version
-export const VERSION = '0.1.52';
+export const VERSION = '0.1.53';
 
 // Panel dimensions
 export const PANEL_WIDTH = 325;
