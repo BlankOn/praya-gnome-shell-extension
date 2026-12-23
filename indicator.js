@@ -980,8 +980,12 @@ class PrayaIndicator extends PanelMenu.Button {
             return Clutter.EVENT_PROPAGATE;
         });
 
-        // Add click/touch-outside handler for stage (desktop background)
+        // Add click/touch-outside handler for stage (desktop background), and
+        // take the search entry's keys before its ClutterText does.
         this._captureEventId = global.stage.connect('captured-event', (actor, event) => {
+            if (event.type() === Clutter.EventType.KEY_PRESS)
+                return this._handleSearchEntryKey(event);
+
             if (event.type() === Clutter.EventType.BUTTON_PRESS || event.type() === Clutter.EventType.TOUCH_BEGIN) {
                 let [x, y] = event.get_coords();
 
@@ -1422,6 +1426,47 @@ class PrayaIndicator extends PanelMenu.Button {
             return Clutter.EVENT_STOP;
         }
 
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    // Keys that mean something to the menu while the search entry has focus.
+    //
+    // Called in the capture phase: since GNOME 51 the ClutterText acts on
+    // Enter and the arrow keys itself, before 'key-press-event' or any key
+    // controller added to it gets to see them.
+    _handleSearchEntryKey(event) {
+        // While an input method is composing, the keys belong to it.
+        if (!this._panelVisible || !this._searchEntryHasFocus() ||
+            this._searchEntry.clutter_text.has_preedit())
+            return Clutter.EVENT_PROPAGATE;
+
+        let symbol = event.get_key_symbol();
+        let text = this._searchEntry.get_text();
+
+        if (symbol === Clutter.KEY_Escape) {
+            if (text !== '') {
+                this._searchEntry.set_text('');
+                return Clutter.EVENT_STOP;
+            } else if (this._navigationStack.length === 0) {
+                this._hidePanel();
+                return Clutter.EVENT_STOP;
+            }
+        } else if (symbol === Clutter.KEY_Return ||
+            symbol === Clutter.KEY_KP_Enter ||
+            symbol === Clutter.KEY_ISO_Enter) {
+            // With text in the box, Enter launches the top result. With an
+            // empty box it activates whatever the arrow keys highlighted.
+            if (text.trim() === '')
+                return this._handleKeyPress(symbol, '', true, event.get_time());
+
+            this._launchFirstSearchResult();
+            return Clutter.EVENT_STOP;
+        } else if (symbol === Clutter.KEY_Left || symbol === Clutter.KEY_Right) {
+            // With text in the box the arrows move the cursor; with an empty
+            // box they belong to the menu.
+            if (text === '')
+                return this._handleKeyPress(symbol, '', true, event.get_time());
+        }
         return Clutter.EVENT_PROPAGATE;
     }
 
@@ -3364,37 +3409,6 @@ class PrayaIndicator extends PanelMenu.Button {
             });
             this._searchEntry.clutter_text.connect('text-changed', () => {
                 this._onSearchTextChanged();
-            });
-            this._searchEntry.clutter_text.connect('key-press-event', (actor, event) => {
-                let symbol = event.get_key_symbol();
-                if (symbol === Clutter.KEY_Escape) {
-                    if (this._searchEntry.get_text() !== '') {
-                        this._searchEntry.set_text('');
-                        return Clutter.EVENT_STOP;
-                    } else if (this._navigationStack.length === 0) {
-                        this._hidePanel();
-                        return Clutter.EVENT_STOP;
-                    }
-                } else if (symbol === Clutter.KEY_Return || symbol === Clutter.KEY_KP_Enter) {
-                    // With text in the box, Enter launches the top result. With
-                    // an empty box _launchFirstSearchResult() is a no-op, and
-                    // swallowing the key here would stop Enter from activating
-                    // whatever the arrow keys have highlighted.
-                    if (this._searchEntry.get_text().trim() === '')
-                        return this._handleKeyPress(symbol, '', true, event.get_time());
-
-                    this._launchFirstSearchResult();
-                    return Clutter.EVENT_STOP;
-                } else if (symbol === Clutter.KEY_Left || symbol === Clutter.KEY_Right) {
-                    // ClutterText would swallow these as cursor movement, and
-                    // the stage handler is bubble-phase so it would never see
-                    // them. With text in the box the cursor wins; with an empty
-                    // box they belong to the menu.
-                    if (this._searchEntry.get_text() !== '')
-                        return Clutter.EVENT_PROPAGATE;
-                    return this._handleKeyPress(symbol, '', true, event.get_time());
-                }
-                return Clutter.EVENT_PROPAGATE;
             });
             this._header.add_child(this._searchEntry);
 

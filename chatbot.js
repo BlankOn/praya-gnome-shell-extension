@@ -303,10 +303,15 @@ class PrayaChatbotPanel extends St.BoxLayout {
         this._inputEntry.clutter_text.set_line_wrap(true);
         this._inputEntry.clutter_text.set_line_wrap_mode(2); // WORD_CHAR - wraps long words
         this._inputEntry.clutter_text.set_y_align(Clutter.ActorAlign.START);
-        this._inputEntry.clutter_text.connect('key-press-event', (actor, event) => {
+        // Captured on the way to the ClutterText: since GNOME 51 it acts on
+        // Enter itself, before 'key-press-event' is emitted.
+        this._inputEntry.connect('captured-event', (actor, event) => {
+            if (event.type() !== Clutter.EventType.KEY_PRESS ||
+                this._inputEntry.clutter_text.has_preedit())
+                return Clutter.EVENT_PROPAGATE;
+
             let symbol = event.get_key_symbol();
-            let state = event.get_state();
-            let shiftPressed = (state & Clutter.ModifierType.SHIFT_MASK) !== 0;
+            let shiftPressed = (event.get_state() & Clutter.ModifierType.SHIFT_MASK) !== 0;
 
             if ((symbol === Clutter.KEY_Return || symbol === Clutter.KEY_KP_Enter) && !shiftPressed) {
                 // Enter without Shift sends the message
