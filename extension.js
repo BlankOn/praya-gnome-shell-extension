@@ -30,6 +30,7 @@ import { _ } from './translations.js';
 import { extensionsToDisable, rivalsOf } from './rivals.js';
 import { PrayaIndicator } from './indicator.js';
 import { PrayaTaskbar } from './taskbar.js';
+import { OverviewPanel } from './overviewPanel.js';
 import { panelHeightCss, withPanelStyle } from './panelHeight.js';
 import { repairLeftoverPortal } from './sessionRepair.js';
 import { connectClickHandler } from './touch-helper.js';
@@ -78,6 +79,9 @@ export default class PrayaExtension extends Extension {
         this._indicator = new PrayaIndicator();
         // Add to the left side of the panel
         Main.panel.addToStatusArea('praya-indicator', this._indicator, 0, 'left');
+
+        // Show the menu panel as part of GNOME's overview
+        this._overviewPanel = new OverviewPanel(this._indicator);
 
         // Apply panel position (top or bottom)
         this._applyPanelPosition(this._servicesConfig.panelPosition || 'top');
@@ -2538,6 +2542,11 @@ export default class PrayaExtension extends Extension {
 
     disable() {
         this._unwatchRivals();
+
+        // Give GNOME its own overview back while the indicator still exists
+        this._overviewPanel?.destroy();
+        this._overviewPanel = null;
+
         // Drop any modal grab first: leaking one leaves the session with a
         // dead keyboard.
         if (this._indicator) {
