@@ -46,6 +46,7 @@ import {
     CHATBOT_PANEL_WIDTH,
     FAVOURITES_FILE
 } from './constants.js';
+import { panelStateForProgress } from './overviewLayout.js';
 import { resolveSearchUrl } from './searchEngine.js';
 
 export const PrayaIndicator = GObject.registerClass(
@@ -63,6 +64,10 @@ class PrayaIndicator extends PanelMenu.Button {
         // Track panel visibility
         this._panelVisible = false;
         this._isPanelTransitioning = false;
+        // Set while the panel is part of GNOME's overview (overviewPanel.js)
+        this._followsOverview = false;
+        this._overviewPinned = false;
+        this._overviewHideRequested = false;
         this._panel = null;
         this._hoverZone = null;
         this._navigationStack = [];
@@ -777,7 +782,68 @@ class PrayaIndicator extends PanelMenu.Button {
         this._keyboardGrab = null;
     }
 
-    _showPanel() {
+    // -----------------------------------------------------------------
+    // Panel in GNOME's overview, driven by overviewPanel.js
+    // -----------------------------------------------------------------
+    beginOverviewPanel() {
+        this._overviewHideRequested = false;
+        // Closing was reversed: the panel is still there.
+        if (this._followsOverview)
+            return;
+
+        // An open panel is rebuilt without its own keyboard grab, which would
+        // clash with the overview's, and stays where it is instead of sliding
+        // in again.
+        let wasOpen = this._panelVisible;
+        if (this._panel)
+            this._panel.remove_all_transitions();
+        this._isPanelTransitioning = false;
+        if (wasOpen)
+            this._hidePanel({ immediate: true });
+
+        this._showPanel({ followOverview: true });
+        this._overviewPinned = wasOpen;
+    }
+
+    // Place the panel for an overview that is @progress (0 to 1) open.
+    setOverviewPanelProgress(progress) {
+        if (!this._followsOverview || !this._panel || !this._currentMonitor)
+            return;
+
+        if (progress >= 1)
+            this._overviewPinned = false;
+        let { x, opacity } = panelStateForProgress(
+            this._overviewPinned ? 1 : progress,
+            this._currentMonitor.x + MARGIN_LEFT,
+            this._panel.width);
+        this._panel.x = x;
+        this._panel.opacity = opacity;
+    }
+
+    focusOverviewPanel() {
+        if (!this._followsOverview || this._overviewHideRequested)
+            return;
+        if (this._isChatbotMode && this._chatbotPanel)
+            this._chatbotPanel.focusInput();
+        else if (this._searchEntry && !this._searchEntryHasFocus())
+            this._searchEntry.grab_key_focus();
+    }
+
+    // Width the panel takes from the monitor's left edge, with its margins.
+    getOverviewPanelExtent() {
+        return this._panel ? this._panel.width + MARGIN_LEFT * 2 : 0;
+    }
+
+    endOverviewPanel() {
+        if (!this._followsOverview)
+            return;
+        this._followsOverview = false;
+        this._isPanelTransitioning = false;
+        this._hidePanel({ immediate: !this._overviewPinned });
+        this._overviewPinned = false;
+    }
+
+    _showPanel({ followOverview = false } = {}) {
         // Prevent overlapping show/hide transitions
         if (this._isPanelTransitioning) return;
         this._isPanelTransitioning = true;
@@ -899,7 +965,10 @@ class PrayaIndicator extends PanelMenu.Button {
         this._panel.connect('notify::height', () => this._clipPanelToMonitor());
         this._clipPanelToMonitor();
 
-        this._takeKeyboard();
+        // The overview has a keyboard grab of its own.
+        this._followsOverview = followOverview;
+        if (!followOverview)
+            this._takeKeyboard();
 
         Main.layoutManager.addTopChrome(this._hoverZone);
         Main.layoutManager.addTopChrome(this._panel);
@@ -908,24 +977,28 @@ class PrayaIndicator extends PanelMenu.Button {
         this._panelVisible = true;
 
         // Fade in + slide to right animation
-        let targetWidth = this._isChatbotMode ? CHATBOT_PANEL_WIDTH : effectiveWidth;
-        this._panel.ease({
-            opacity: 255,
-            x: monitor.x + MARGIN_LEFT,
-            duration: 200,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            onComplete: () => {
-                this._isPanelTransitioning = false;
-                if (this._panelVisible)
-                    this._takeKeyboard();
-                // Grab keyboard focus
-                if (this._isChatbotMode && this._chatbotPanel) {
-                    this._chatbotPanel.focusInput();
-                } else if (this._searchEntry) {
-                    this._searchEntry.grab_key_focus();
+        if (followOverview) {
+            // Moved by setOverviewPanelProgress() instead
+            this._isPanelTransitioning = false;
+        } else {
+            this._panel.ease({
+                opacity: 255,
+                x: monitor.x + MARGIN_LEFT,
+                duration: 200,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onComplete: () => {
+                    this._isPanelTransitioning = false;
+                    if (this._panelVisible)
+                        this._takeKeyboard();
+                    // Grab keyboard focus
+                    if (this._isChatbotMode && this._chatbotPanel) {
+                        this._chatbotPanel.focusInput();
+                    } else if (this._searchEntry) {
+                        this._searchEntry.grab_key_focus();
+                    }
                 }
-            }
-        });
+            });
+        }
 
         // Add key capture for navigation and search. The heavy lifting lives in
         // _handleKeyPress() so the search entry can share it: this is a
@@ -980,8 +1053,26 @@ class PrayaIndicator extends PanelMenu.Button {
             return Clutter.EVENT_PROPAGATE;
         });
 
-        // Add click/touch-outside handler for stage (desktop background)
+        // Add click/touch-outside handler for stage (desktop background), and
+        // take the search entry's keys before its ClutterText does.
         this._captureEventId = global.stage.connect('captured-event', (actor, event) => {
+            if (event.type() === Clutter.EventType.KEY_PRESS) {
+                if (this._followsOverview) {
+                    // On its way out: a repeated Enter must not launch twice.
+                    if (this._overviewHideRequested || !Main.overview.visibleTarget)
+                        return Clutter.EVENT_STOP;
+                    // GNOME closes the overview on any Escape that gets past
+                    // here, even one meant to go back a menu level.
+                    if (event.get_key_symbol() === Clutter.KEY_Escape)
+                        return this._handleKeyPress(Clutter.KEY_Escape, '', true, event.get_time());
+                }
+                return this._handleSearchEntryKey(event);
+            }
+
+            // The overview deals with clicks outside the panel.
+            if (this._followsOverview)
+                return Clutter.EVENT_PROPAGATE;
+
             if (event.type() === Clutter.EventType.BUTTON_PRESS || event.type() === Clutter.EventType.TOUCH_BEGIN) {
                 let [x, y] = event.get_coords();
 
@@ -1024,10 +1115,10 @@ class PrayaIndicator extends PanelMenu.Button {
         this._focusWindowId = global.display.connect('notify::focus-window', () => {
             // Only hide if a window gets focus (user clicked on a window)
             // Don't hide just because our panel got focus
-            if (this._panelVisible && global.display.focus_window) {
+            if (this._panelVisible && !this._followsOverview && global.display.focus_window) {
                 // Small delay to allow our panel to process focus first
                 GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
-                    if (this._panelVisible && global.display.focus_window) {
+                    if (this._panelVisible && !this._followsOverview && global.display.focus_window) {
                         this._hidePanel();
                     }
                     return GLib.SOURCE_REMOVE;
@@ -1144,6 +1235,11 @@ class PrayaIndicator extends PanelMenu.Button {
     }
 
     _scheduleHidePanel() {
+        // The overview decides when its panel goes, not the pointer
+        if (this._followsOverview) {
+            return;
+        }
+
         // Don't schedule hide if context menu is open or transitioning chatbot
         if (this._contextMenu || this._isTransitioningChatbot) {
             return;
@@ -1168,7 +1264,15 @@ class PrayaIndicator extends PanelMenu.Button {
         });
     }
 
-    _hidePanel() {
+    _hidePanel({ immediate = false } = {}) {
+        // In the overview the panel leaves together with it.
+        if (this._followsOverview) {
+            this._overviewHideRequested = true;
+            this._closeContextMenu();
+            Main.overview.hide();
+            return;
+        }
+
         // Release the keyboard before any early return can strand it, and
         // synchronously rather than in the fade-out callback, so an app
         // launched from the menu can take focus immediately. The focus-window
@@ -1280,38 +1384,43 @@ class PrayaIndicator extends PanelMenu.Button {
             return;
         }
 
-        if (this._panel) {
-            // Fade out + slide to left animation
-            this._panel.ease({
-                opacity: 0,
-                x: monitorX + MARGIN_LEFT - this._getEffectivePanelWidth(),
-                duration: 150,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                onComplete: () => {
-                    if (this._hoverZone) {
-                        try {
-                            Main.layoutManager.removeChrome(this._hoverZone);
-                        } catch (e) {
-                            // Ignore if already removed
-                        }
-                        this._hoverZone.destroy();
-                        this._hoverZone = null;
-                    }
-                    if (this._panel) {
-                        try {
-                            Main.layoutManager.removeChrome(this._panel);
-                        } catch (e) {
-                            // Ignore if already removed
-                        }
-                        this._panel.destroy();
-                        this._panel = null;
-                    }
-                    // Clear the stored monitor reference
-                    this._currentMonitor = null;
-                    this._isPanelTransitioning = false;
+        let onHidden = () => {
+            if (this._hoverZone) {
+                try {
+                    Main.layoutManager.removeChrome(this._hoverZone);
+                } catch (e) {
+                    // Ignore if already removed
                 }
-            });
+                this._hoverZone.destroy();
+                this._hoverZone = null;
+            }
+            if (this._panel) {
+                try {
+                    Main.layoutManager.removeChrome(this._panel);
+                } catch (e) {
+                    // Ignore if already removed
+                }
+                this._panel.destroy();
+                this._panel = null;
+            }
+            // Clear the stored monitor reference
+            this._currentMonitor = null;
+            this._isPanelTransitioning = false;
+        };
+
+        if (immediate) {
+            onHidden();
+            return;
         }
+
+        // Fade out + slide to left animation
+        this._panel.ease({
+            opacity: 0,
+            x: monitorX + MARGIN_LEFT - this._getEffectivePanelWidth(),
+            duration: 150,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onComplete: onHidden,
+        });
     }
 
     _createScrollView(height = null) {
@@ -1422,6 +1531,47 @@ class PrayaIndicator extends PanelMenu.Button {
             return Clutter.EVENT_STOP;
         }
 
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    // Keys that mean something to the menu while the search entry has focus.
+    //
+    // Called in the capture phase: since GNOME 51 the ClutterText acts on
+    // Enter and the arrow keys itself, before 'key-press-event' or any key
+    // controller added to it gets to see them.
+    _handleSearchEntryKey(event) {
+        // While an input method is composing, the keys belong to it.
+        if (!this._panelVisible || !this._searchEntryHasFocus() ||
+            this._searchEntry.clutter_text.has_preedit())
+            return Clutter.EVENT_PROPAGATE;
+
+        let symbol = event.get_key_symbol();
+        let text = this._searchEntry.get_text();
+
+        if (symbol === Clutter.KEY_Escape) {
+            if (text !== '') {
+                this._searchEntry.set_text('');
+                return Clutter.EVENT_STOP;
+            } else if (this._navigationStack.length === 0) {
+                this._hidePanel();
+                return Clutter.EVENT_STOP;
+            }
+        } else if (symbol === Clutter.KEY_Return ||
+            symbol === Clutter.KEY_KP_Enter ||
+            symbol === Clutter.KEY_ISO_Enter) {
+            // With text in the box, Enter launches the top result. With an
+            // empty box it activates whatever the arrow keys highlighted.
+            if (text.trim() === '')
+                return this._handleKeyPress(symbol, '', true, event.get_time());
+
+            this._launchFirstSearchResult();
+            return Clutter.EVENT_STOP;
+        } else if (symbol === Clutter.KEY_Left || symbol === Clutter.KEY_Right) {
+            // With text in the box the arrows move the cursor; with an empty
+            // box they belong to the menu.
+            if (text === '')
+                return this._handleKeyPress(symbol, '', true, event.get_time());
+        }
         return Clutter.EVENT_PROPAGATE;
     }
 
@@ -3364,37 +3514,6 @@ class PrayaIndicator extends PanelMenu.Button {
             });
             this._searchEntry.clutter_text.connect('text-changed', () => {
                 this._onSearchTextChanged();
-            });
-            this._searchEntry.clutter_text.connect('key-press-event', (actor, event) => {
-                let symbol = event.get_key_symbol();
-                if (symbol === Clutter.KEY_Escape) {
-                    if (this._searchEntry.get_text() !== '') {
-                        this._searchEntry.set_text('');
-                        return Clutter.EVENT_STOP;
-                    } else if (this._navigationStack.length === 0) {
-                        this._hidePanel();
-                        return Clutter.EVENT_STOP;
-                    }
-                } else if (symbol === Clutter.KEY_Return || symbol === Clutter.KEY_KP_Enter) {
-                    // With text in the box, Enter launches the top result. With
-                    // an empty box _launchFirstSearchResult() is a no-op, and
-                    // swallowing the key here would stop Enter from activating
-                    // whatever the arrow keys have highlighted.
-                    if (this._searchEntry.get_text().trim() === '')
-                        return this._handleKeyPress(symbol, '', true, event.get_time());
-
-                    this._launchFirstSearchResult();
-                    return Clutter.EVENT_STOP;
-                } else if (symbol === Clutter.KEY_Left || symbol === Clutter.KEY_Right) {
-                    // ClutterText would swallow these as cursor movement, and
-                    // the stage handler is bubble-phase so it would never see
-                    // them. With text in the box the cursor wins; with an empty
-                    // box they belong to the menu.
-                    if (this._searchEntry.get_text() !== '')
-                        return Clutter.EVENT_PROPAGATE;
-                    return this._handleKeyPress(symbol, '', true, event.get_time());
-                }
-                return Clutter.EVENT_PROPAGATE;
             });
             this._header.add_child(this._searchEntry);
 

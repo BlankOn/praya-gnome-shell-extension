@@ -30,6 +30,9 @@ import { _ } from './translations.js';
 import { extensionsToDisable, rivalsOf } from './rivals.js';
 import { PrayaIndicator } from './indicator.js';
 import { PrayaTaskbar } from './taskbar.js';
+import { OverviewPanel } from './overviewPanel.js';
+import { findNotch } from './notchMonitor.js';
+import { panelHeightCss, withPanelStyle } from './panelHeight.js';
 import { repairLeftoverPortal } from './sessionRepair.js';
 import { connectClickHandler } from './touch-helper.js';
 import {
@@ -78,6 +81,9 @@ export default class PrayaExtension extends Extension {
         // Add to the left side of the panel
         Main.panel.addToStatusArea('praya-indicator', this._indicator, 0, 'left');
 
+        // Show the menu panel as part of GNOME's overview
+        this._overviewPanel = new OverviewPanel(this._indicator);
+
         // Apply panel position (top or bottom)
         this._applyPanelPosition(this._servicesConfig.panelPosition || 'top');
         // Keep the GNOME panel background in sync with the opacity setting.
@@ -85,10 +91,12 @@ export default class PrayaExtension extends Extension {
         this._schedulePanelOpacityReapply();
         this._setupWorkAreaMargins();
         this._setupIconGeometryTracking();
+        this._watchPanelStyle();
         this._monitorsChangedId = Main.layoutManager.connect('monitors-changed', () => {
             this._applyPanelPosition(this._panelPosition || 'top');
             this._removeWorkAreaMargins();
             this._setupWorkAreaMargins();
+            this._applyNotch();
             this._updateAllWindowsIconGeometry();
         });
         // Defer services start and panel re-apply to after GNOME Shell
@@ -133,6 +141,11 @@ export default class PrayaExtension extends Extension {
         // Add taskbar to the left box, after indicator (index 1)
         this._taskbar = new PrayaTaskbar();
         Main.panel._leftBox.insert_child_at_index(this._taskbar, 1);
+        this._applyNotch();
+
+        // Icons of running apps (VPN, chat, …) in the right box
+        this._isEnabled = true;
+        this._applyAppIndicators();
 
         // Add show desktop button to far right of panel
         // Outer: black hover area, no margin, fills panel height
@@ -271,6 +284,9 @@ export default class PrayaExtension extends Extension {
             floatingPanel: true,
             panelPosition: 'top',
             panelOpacity: 100,
+            panelHeight: 100,
+            taskbarAvoidNotch: false,
+            appIndicators: true,
             searchEngine: 'google',
             searchEngineCustomUrl: '',
             startButton: {
@@ -399,6 +415,18 @@ export default class PrayaExtension extends Extension {
                 this._indicator.setPanelOpacity(newConfig.panelOpacity ?? 100);
             this._applyPanelOpacity();
         }
+
+        // Apply panel height change
+        if (oldConfig.panelHeight !== newConfig.panelHeight)
+            this._applyPanelHeight();
+
+        // Apply taskbar around the notch change
+        if (oldConfig.taskbarAvoidNotch !== newConfig.taskbarAvoidNotch)
+            this._applyNotch();
+
+        // Apply app indicators change
+        if (oldConfig.appIndicators !== newConfig.appIndicators)
+            this._applyAppIndicators();
 
         // Low-spec mode forces full opacity; restore the saved value when off.
         if (oldConfig.lowspecEnabled !== newConfig.lowspecEnabled) {
@@ -682,8 +710,110 @@ export default class PrayaExtension extends Extension {
         if (!Number.isFinite(percent)) percent = 100;
         percent = Math.min(100, Math.max(20, percent));
 
-        this._applyOpacity(Main.panel, '0, 0, 0', percent / 100);
+        this._applyPanelStyle(percent / 100);
         this._applyPopupOpacity(percent);
+    }
+
+    // The panel has a single inline style, holding both its background
+    // alpha and its height.
+    _applyPanelStyle(alpha) {
+        let background = alpha >= 1
+            ? ''
+            : `background-color: rgba(0, 0, 0, ${alpha.toFixed(2)});`;
+
+        // Drop our own height first, to read the one from the theme.
+        this._panelStyle = '';
+        Main.panel.set_style(background || null);
+        let height = panelHeightCss(
+            Main.panel.get_theme_node().get_length('height'),
+            this._servicesConfig?.panelHeight,
+            St.ThemeContext.get_for_stage(global.stage).scale_factor,
+            this._notch?.height);
+        this._panelStyle = background + height;
+        this._restorePanelStyle();
+    }
+
+    // Put our style back when it is missing from the panel's inline style.
+    _restorePanelStyle() {
+        let current = Main.panel.get_style() ?? '';
+        let wanted = withPanelStyle(current, this._panelStyle);
+        if (wanted !== current)
+            Main.panel.set_style(wanted);
+    }
+
+    // Apply the panelHeight setting, and move what depends on the height.
+    _applyPanelHeight() {
+        this._applyPanelOpacity();
+        this._applyPanelPosition(this._panelPosition || 'top');
+        this._updateAllWindowsIconGeometry();
+    }
+
+    // Show or hide the app indicators (see appindicator/). The code is loaded
+    // when first needed, and apart from Praya: if it does not work with some
+    // GNOME version, the rest of Praya still does.
+    async _applyAppIndicators() {
+        let wanted = () => this._isEnabled && this._servicesConfig?.appIndicators !== false;
+        if (!wanted()) {
+            this._appIndicators?.disable();
+            return;
+        }
+        try {
+            let { AppIndicators } = await import('./appindicator/manager.js');
+            // Praya may have been turned off while loading.
+            if (!wanted())
+                return;
+            // One for as long as the shell runs, also while Praya is off.
+            this._appIndicators ??= new AppIndicators(this);
+            this._appIndicators.enable();
+        } catch (e) {
+            logError(e, 'Praya: could not show app indicators');
+        }
+    }
+
+    // Apply the taskbarAvoidNotch setting: the taskbar continues on the other
+    // side of the notch, and the panel is tall enough to cover it.
+    _applyNotch() {
+        let hadNotch = !!this._notch;
+        this._notch = this._servicesConfig?.taskbarAvoidNotch &&
+            this._panelPosition !== 'bottom' ? findNotch() : null;
+        this._taskbar?.setNotch(this._notch);
+        if (hadNotch || this._notch)
+            this._applyPanelHeight();
+    }
+
+    _watchPanelStyle() {
+        // GNOME's overview replaces the panel's inline style, and clears it
+        // after emitting 'hidden', so watch the style and not the overview.
+        this._panelStyleChangedId = Main.panel.connect('notify::style',
+            () => this._restorePanelStyle());
+
+        // The theme's panel height follows the font size, so work ours out
+        // again when the theme, the text size or the display scale changes.
+        this._themeContext = St.ThemeContext.get_for_stage(global.stage);
+        this._themeChangedId = this._themeContext.connect('changed', () => {
+            if (this._themeChangedIdleId) return;
+            this._themeChangedIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                this._themeChangedIdleId = null;
+                this._applyPanelHeight();
+                return GLib.SOURCE_REMOVE;
+            });
+        });
+    }
+
+    _unwatchPanelStyle() {
+        if (this._panelStyleChangedId) {
+            Main.panel.disconnect(this._panelStyleChangedId);
+            this._panelStyleChangedId = null;
+        }
+        if (this._themeChangedId) {
+            this._themeContext.disconnect(this._themeChangedId);
+            this._themeChangedId = null;
+        }
+        this._themeContext = null;
+        if (this._themeChangedIdleId) {
+            GLib.source_remove(this._themeChangedIdleId);
+            this._themeChangedIdleId = null;
+        }
     }
 
     // Background-only alpha helper: text, icons and controls stay fully
@@ -751,6 +881,7 @@ export default class PrayaExtension extends Extension {
 
     setPanelPosition(position) {
         this._applyPanelPosition(position);
+        this._applyNotch();
         this._removeWorkAreaMargins();
         this._setupWorkAreaMargins();
         this._updateAllWindowsIconGeometry();
@@ -2463,6 +2594,14 @@ export default class PrayaExtension extends Extension {
 
     disable() {
         this._unwatchRivals();
+
+        this._isEnabled = false;
+        this._appIndicators?.disable();
+
+        // Give GNOME its own overview back while the indicator still exists
+        this._overviewPanel?.destroy();
+        this._overviewPanel = null;
+
         // Drop any modal grab first: leaking one leaves the session with a
         // dead keyboard.
         if (this._indicator) {
@@ -2501,6 +2640,7 @@ export default class PrayaExtension extends Extension {
         }
 
         // Restore panel to default state
+        this._unwatchPanelStyle();
         this._removeIconGeometryTracking();
         if (this._monitorsChangedId) {
             Main.layoutManager.disconnect(this._monitorsChangedId);
@@ -2568,6 +2708,7 @@ export default class PrayaExtension extends Extension {
         if (this._taskbar) {
             this._taskbar.destroy();
             this._taskbar = null;
+            this._notch = null;
         }
 
         if (this._indicator) {

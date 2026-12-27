@@ -30,13 +30,22 @@ install -d "$EXT"
 # Variant-agnostic sources.
 for f in extension.js indicator.js constants.js chatbot.js chatbotEndpoint.js taskbar.js \
 	translations.js touch-helper.js startButton.js searchProviders.js \
-	searchResults.js searchEngine.js powerIndicator.js rivals.js leftoverUnit.js sessionRepair.js contributors.py stylesheet.css; do
+	searchResults.js searchEngine.js powerIndicator.js panelHeight.js notch.js notchMonitor.js overviewLayout.js overviewPanel.js rivals.js leftoverUnit.js sessionRepair.js contributors.py stylesheet.css; do
 	install -m 644 "$f" "$EXT/"
 done
 install -m 755 praya-preferences.py lowspec-dialog.py "$EXT/"
 
 # Generated per-variant files.
 install -m 644 "$SCRATCH/distro.js" "$SCRATCH/distro.py" "$SCRATCH/metadata.json" "$EXT/"
+
+# App indicators (from the AppIndicator extension, see debian/copyright).
+install -d "$EXT/appindicator/tools" "$EXT/appindicator/interfaces-xml"
+for f in appindicator/*.js; do
+	case "$f" in *.test.js) continue ;; esac
+	install -m 644 "$f" "$EXT/appindicator/"
+done
+install -m 644 appindicator/tools/busAnalyzer.js "$EXT/appindicator/tools/"
+install -m 644 appindicator/interfaces-xml/*.xml "$EXT/appindicator/interfaces-xml/"
 
 # Assets and translations.
 install -d "$EXT/assets"

@@ -35,7 +35,7 @@ from distro import (
 from contributors import CONTRIBUTORS
 
 # -- Keep in sync with constants.js -------------------------------------------
-VERSION = '0.1.52'
+VERSION = '0.1.53'
 
 # -- Keep in sync with PROVIDERS in chatbotEndpoint.js -------------------------
 # Custom providers send requests to a user-supplied base URL and model, stored
@@ -144,6 +144,11 @@ SEARCH_ENGINE_LABELS = {
     'custom': _('Custom'),
 }
 
+# Panel height, in percent of the shell theme's own height. Keep in sync with
+# panelHeight.js (see test_praya_preferences.py for the consistency check).
+PANEL_HEIGHT_MIN = 100
+PANEL_HEIGHT_MAX = 200
+
 DEFAULT_SERVICES_CONFIG = {
     'ai': False,
     'posture': False,
@@ -157,6 +162,9 @@ DEFAULT_SERVICES_CONFIG = {
     'floatingPanel': True,
     'panelPosition': 'top',
     'panelOpacity': 100,
+    'panelHeight': PANEL_HEIGHT_MIN,
+    'taskbarAvoidNotch': False,
+    'appIndicators': True,
     'searchEngine': DEFAULT_SEARCH_ENGINE,
     'searchEngineCustomUrl': '',
     'startButton': {
@@ -381,11 +389,45 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._position_row.connect('notify::selected', self._on_position_changed)
         panel_group.add(self._position_row)
 
+        # Taskbar around the notch
+        self._notch_row = Adw.SwitchRow(
+            title=_('Split the taskbar around the notch'),
+            subtitle=_('For MacBooks with a camera notch, when the panel is at the top.'),
+        )
+        self._notch_row.set_active(self._services.get('taskbarAvoidNotch', False))
+        self._notch_row.set_sensitive(self._services.get('panelPosition', 'top') == 'top')
+        self._notch_row.connect('notify::active', self._on_notch_changed)
+        panel_group.add(self._notch_row)
+
+        self._indicators_row = Adw.SwitchRow(
+            title=_('Show app indicators'),
+            subtitle=_('Icons of running apps in the panel. Has no effect while a separate app indicator extension is on.'),
+        )
+        self._indicators_row.set_active(self._services.get('appIndicators', True))
+        self._indicators_row.connect('notify::active', self._on_indicators_changed)
+        panel_group.add(self._indicators_row)
+
         # Floating panel
         self._floating_row = Adw.SwitchRow(title=_('Floating panel'))
         self._floating_row.set_active(self._services.get('floatingPanel', True))
         self._floating_row.connect('notify::active', self._on_floating_changed)
         panel_group.add(self._floating_row)
+
+        # Panel height
+        self._height_row = Adw.SpinRow(
+            title=_('Panel height'),
+            subtitle=_('Height of the panel, from 100% (normal) to 200%.'),
+        )
+        self._height_row.set_digits(0)
+        self._height_row.set_adjustment(Gtk.Adjustment(
+            value=float(self._services.get('panelHeight', PANEL_HEIGHT_MIN)),
+            lower=PANEL_HEIGHT_MIN,
+            upper=PANEL_HEIGHT_MAX,
+            step_increment=5,
+            page_increment=10,
+        ))
+        self._height_row.connect('notify::value', self._on_height_changed)
+        panel_group.add(self._height_row)
 
         # Panel opacity
         self._opacity_row = Adw.SpinRow(
@@ -890,10 +932,23 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
     def _on_position_changed(self, row, _pspec):
         val = 'top' if row.get_selected() == 0 else 'bottom'
         self._services['panelPosition'] = val
+        self._notch_row.set_sensitive(val == 'top')
+        self._save_services()
+
+    def _on_notch_changed(self, row, _pspec):
+        self._services['taskbarAvoidNotch'] = row.get_active()
+        self._save_services()
+
+    def _on_indicators_changed(self, row, _pspec):
+        self._services['appIndicators'] = row.get_active()
         self._save_services()
 
     def _on_floating_changed(self, row, _pspec):
         self._services['floatingPanel'] = row.get_active()
+        self._save_services()
+
+    def _on_height_changed(self, row, _pspec):
+        self._services['panelHeight'] = int(row.get_value())
         self._save_services()
 
     def _on_opacity_changed(self, row, _pspec):
