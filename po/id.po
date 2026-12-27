@@ -329,6 +329,18 @@ msgstr "Bagi bilah tugas di sekitar notch"
 msgid "For MacBooks with a camera notch, when the panel is at the top."
 msgstr "Untuk MacBook dengan notch kamera, saat panel berada di atas."
 
+#: praya-preferences.py:403
+msgid "Show app indicators"
+msgstr "Tampilkan indikator aplikasi"
+
+#: praya-preferences.py:404
+msgid ""
+"Icons of running apps in the panel. Has no effect while a separate app "
+"indicator extension is on."
+msgstr ""
+"Ikon aplikasi yang berjalan di panel. Tidak berpengaruh selama ekstensi "
+"indikator aplikasi lain aktif."
+
 #: praya-preferences.py:411
 msgid "Floating panel"
 msgstr "Panel mengambang"

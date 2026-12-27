@@ -164,6 +164,7 @@ DEFAULT_SERVICES_CONFIG = {
     'panelOpacity': 100,
     'panelHeight': PANEL_HEIGHT_MIN,
     'taskbarAvoidNotch': False,
+    'appIndicators': True,
     'searchEngine': DEFAULT_SEARCH_ENGINE,
     'searchEngineCustomUrl': '',
     'startButton': {
@@ -397,6 +398,14 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._notch_row.set_sensitive(self._services.get('panelPosition', 'top') == 'top')
         self._notch_row.connect('notify::active', self._on_notch_changed)
         panel_group.add(self._notch_row)
+
+        self._indicators_row = Adw.SwitchRow(
+            title=_('Show app indicators'),
+            subtitle=_('Icons of running apps in the panel. Has no effect while a separate app indicator extension is on.'),
+        )
+        self._indicators_row.set_active(self._services.get('appIndicators', True))
+        self._indicators_row.connect('notify::active', self._on_indicators_changed)
+        panel_group.add(self._indicators_row)
 
         # Floating panel
         self._floating_row = Adw.SwitchRow(title=_('Floating panel'))
@@ -928,6 +937,10 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
 
     def _on_notch_changed(self, row, _pspec):
         self._services['taskbarAvoidNotch'] = row.get_active()
+        self._save_services()
+
+    def _on_indicators_changed(self, row, _pspec):
+        self._services['appIndicators'] = row.get_active()
         self._save_services()
 
     def _on_floating_changed(self, row, _pspec):

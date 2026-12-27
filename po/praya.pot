@@ -330,6 +330,16 @@ msgstr ""
 msgid "For MacBooks with a camera notch, when the panel is at the top."
 msgstr ""
 
+#: praya-preferences.py:403
+msgid "Show app indicators"
+msgstr ""
+
+#: praya-preferences.py:404
+msgid ""
+"Icons of running apps in the panel. Has no effect while a separate app "
+"indicator extension is on."
+msgstr ""
+
 #: praya-preferences.py:411
 msgid "Floating panel"
 msgstr ""

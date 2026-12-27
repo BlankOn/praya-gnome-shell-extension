@@ -38,6 +38,15 @@ install -m 755 praya-preferences.py lowspec-dialog.py "$EXT/"
 # Generated per-variant files.
 install -m 644 "$SCRATCH/distro.js" "$SCRATCH/distro.py" "$SCRATCH/metadata.json" "$EXT/"
 
+# App indicators (from the AppIndicator extension, see debian/copyright).
+install -d "$EXT/appindicator/tools" "$EXT/appindicator/interfaces-xml"
+for f in appindicator/*.js; do
+	case "$f" in *.test.js) continue ;; esac
+	install -m 644 "$f" "$EXT/appindicator/"
+done
+install -m 644 appindicator/tools/busAnalyzer.js "$EXT/appindicator/tools/"
+install -m 644 appindicator/interfaces-xml/*.xml "$EXT/appindicator/interfaces-xml/"
+
 # Assets and translations.
 install -d "$EXT/assets"
 install -m 644 assets/logo-white.png "$EXT/assets/"

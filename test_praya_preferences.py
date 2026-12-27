@@ -93,6 +93,13 @@ class NotchTest(unittest.TestCase):
             self.assertIn('taskbarAvoidNotch: false,', f.read())
 
 
+class AppIndicatorsTest(unittest.TestCase):
+    def test_on_by_default_on_both_sides(self):
+        self.assertIs(prefs.DEFAULT_SERVICES_CONFIG['appIndicators'], True)
+        with open(os.path.join(_HERE, 'extension.js')) as f:
+            self.assertIn('appIndicators: true,', f.read())
+
+
 class ContributorsTest(unittest.TestCase):
     def test_contributors_are_well_formed(self):
         self.assertGreater(len(prefs.CONTRIBUTORS), 0)

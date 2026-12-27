@@ -143,6 +143,10 @@ export default class PrayaExtension extends Extension {
         Main.panel._leftBox.insert_child_at_index(this._taskbar, 1);
         this._applyNotch();
 
+        // Icons of running apps (VPN, chat, …) in the right box
+        this._isEnabled = true;
+        this._applyAppIndicators();
+
         // Add show desktop button to far right of panel
         // Outer: black hover area, no margin, fills panel height
         this._showDesktopHoverArea = new St.Bin({
@@ -282,6 +286,7 @@ export default class PrayaExtension extends Extension {
             panelOpacity: 100,
             panelHeight: 100,
             taskbarAvoidNotch: false,
+            appIndicators: true,
             searchEngine: 'google',
             searchEngineCustomUrl: '',
             startButton: {
@@ -418,6 +423,10 @@ export default class PrayaExtension extends Extension {
         // Apply taskbar around the notch change
         if (oldConfig.taskbarAvoidNotch !== newConfig.taskbarAvoidNotch)
             this._applyNotch();
+
+        // Apply app indicators change
+        if (oldConfig.appIndicators !== newConfig.appIndicators)
+            this._applyAppIndicators();
 
         // Low-spec mode forces full opacity; restore the saved value when off.
         if (oldConfig.lowspecEnabled !== newConfig.lowspecEnabled) {
@@ -737,6 +746,28 @@ export default class PrayaExtension extends Extension {
         this._applyPanelOpacity();
         this._applyPanelPosition(this._panelPosition || 'top');
         this._updateAllWindowsIconGeometry();
+    }
+
+    // Show or hide the app indicators (see appindicator/). The code is loaded
+    // when first needed, and apart from Praya: if it does not work with some
+    // GNOME version, the rest of Praya still does.
+    async _applyAppIndicators() {
+        let wanted = () => this._isEnabled && this._servicesConfig?.appIndicators !== false;
+        if (!wanted()) {
+            this._appIndicators?.disable();
+            return;
+        }
+        try {
+            let { AppIndicators } = await import('./appindicator/manager.js');
+            // Praya may have been turned off while loading.
+            if (!wanted())
+                return;
+            // One for as long as the shell runs, also while Praya is off.
+            this._appIndicators ??= new AppIndicators(this);
+            this._appIndicators.enable();
+        } catch (e) {
+            logError(e, 'Praya: could not show app indicators');
+        }
     }
 
     // Apply the taskbarAvoidNotch setting: the taskbar continues on the other
@@ -2563,6 +2594,9 @@ export default class PrayaExtension extends Extension {
 
     disable() {
         this._unwatchRivals();
+
+        this._isEnabled = false;
+        this._appIndicators?.disable();
 
         // Give GNOME its own overview back while the indicator still exists
         this._overviewPanel?.destroy();
