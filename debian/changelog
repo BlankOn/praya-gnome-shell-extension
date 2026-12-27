@@ -1,3 +1,15 @@
+praya-gnome-shell-extension (0.1.54-1) sinambung; urgency=medium
+
+  * Add Praya's own overview, opened with a three-finger swipe up: it shows
+    the Praya panel next to the workspaces.
+  * Show app indicators in the panel, without a separate extension. On by
+    default, with a preference to turn them off. Legacy tray icons are no
+    longer cropped, and their menus open at the icon, on scaled displays.
+  * Add a preference, off by default, to split the taskbar around the camera
+    notch of a MacBook.
+
+ -- BlankOn Linux <blankon-dev@googlegroups.com>  Sun, 27 Dec 2026 16:52:17 +0700
+
 praya-gnome-shell-extension (0.1.53-1) sinambung; urgency=medium
 
   * Add a panel height preference, from 100% to 200% of the normal height.
