@@ -11,11 +11,13 @@ import St from 'gi://St';
 import Shell from 'gi://Shell';
 import Clutter from 'gi://Clutter';
 import Meta from 'gi://Meta';
+import Pango from 'gi://Pango';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import { connectClickHandler, enableTouchScroll } from './touch-helper.js';
+import { fitAroundNotch, mirrorNotch, placeAtNotch, splitAtNotch } from './notch.js';
 import { _ } from './translations.js';
 
 // Applications with more windows than this are collapsed into a single
@@ -35,6 +37,10 @@ const WIDTH_SLACK = 24;
 // The taskbar never shrinks below this, even on a crowded panel
 const MIN_WIDTH = 120;
 
+// Titles are shortened to fit more buttons before the notch, but a button
+// stays at least this wide: its icon and the start of the title
+const MIN_BUTTON_WIDTH = 80;
+
 // How far an arrow button scrolls, as a fraction of the visible width
 const ARROW_SCROLL_FRACTION = 0.8;
 
@@ -50,6 +56,14 @@ class PrayaTaskbar extends St.BoxLayout {
             track_hover: true,
             x_expand: false,
         });
+
+        // With a notch in the display, the buttons are still one row that
+        // scrolls, but the part of it past the notch is moved over it.
+        this._notch = null;
+        this._notchStart = null;
+        this._notchLaterId = 0;
+        // The start button before the taskbar can change its width
+        this.connect('notify::allocation', () => this._queueNotchUpdate());
 
         // Scroll arrows, shown only when there is something to scroll to
         this._leftArrow = this._createArrow('pan-start-symbolic', -1);
@@ -80,6 +94,14 @@ class PrayaTaskbar extends St.BoxLayout {
             x_expand: true,
         });
         this._scrollView.set_child(this._box);
+
+        // Makes the row longer by the notch, at its end. Holds the second
+        // piece of the button that is scrolled halfway across the notch.
+        this._notchGap = new St.Widget({ visible: false });
+        this._box.add_child(this._notchGap);
+        this._splitButton = null;
+        this._splitClone = this._createSplitClone();
+        this._notchGap.add_child(this._splitClone);
 
         this._maxWidth = -1;
         this._scrollLaterId = 0;
@@ -233,6 +255,7 @@ class PrayaTaskbar extends St.BoxLayout {
         let max = Math.max(0, adjustment.upper - adjustment.page_size);
         this._leftArrow.visible = adjustment.value > 1;
         this._rightArrow.visible = adjustment.value < max - 1;
+        this._queueNotchUpdate();
     }
 
     _onScroll(event) {
@@ -305,6 +328,200 @@ class PrayaTaskbar extends St.BoxLayout {
         }
         this._maxWidth = available;
         this.style = `max-width: ${Math.round(available)}px;`;
+        this._queueNotchUpdate();
+    }
+
+    // Keep the buttons clear of @notch, as returned by findNotch(), or null.
+    setNotch(notch) {
+        this._notch = notch;
+        this._updateMaxWidth();
+        this._updateNotch();
+    }
+
+    // Children cannot be moved while they are being laid out
+    _queueNotchUpdate() {
+        if (!this._notch || this._notchLaterId) {
+            return;
+        }
+        this._notchLaterId = global.compositor.get_laters().add(
+            Meta.LaterType.BEFORE_REDRAW, () => {
+                this._notchLaterId = 0;
+                this._updateNotch();
+                return GLib.SOURCE_REMOVE;
+            });
+    }
+
+    _removeNotchLater() {
+        if (!this._notchLaterId) {
+            return;
+        }
+        global.compositor.get_laters().remove(this._notchLaterId);
+        this._notchLaterId = 0;
+    }
+
+    _getButtons() {
+        return this._box.get_children().filter(child => child !== this._notchGap);
+    }
+
+    // Set the width of the buttons and move those past the notch over it
+    _updateNotch() {
+        let buttons = this._getButtons();
+        let place = this._getNotchPlace();
+        let split = place && splitAtNotch(place.start, place.notch);
+        this._notchGap.visible = !!split;
+        if (!split) {
+            this._setSplitButton(null);
+            for (let button of buttons) {
+                this._setButtonWidth(button, -1);
+                button.translation_x = 0;
+                button.remove_clip();
+            }
+            return;
+        }
+
+        let { scaleFactor } = St.ThemeContext.get_for_stage(global.stage);
+        let spacing = this._box.get_theme_node().get_length('spacing');
+        // Measured once, as a button with a set width only reports that
+        for (let button of buttons) {
+            button._widthRange ??= button.get_preferred_width(-1).map(Math.ceil);
+        }
+        let { widths, count, pad } = fitAroundNotch({
+            full: buttons.map(button => button._widthRange[1]),
+            min: buttons.map(button => button._widthRange[0]),
+            spacing,
+            before: split.before,
+            after: place.start + this._maxWidth - place.notch.right - 1,
+            readable: MIN_BUTTON_WIDTH * scaleFactor,
+        });
+        let gapWidth = Math.max(0, split.gap + pad - spacing);
+        this._notchGap.width = gapWidth;
+
+        // The left arrow moves the visible part of the row when it appears
+        let viewStart = place.start;
+        if (this._leftArrow.visible) {
+            viewStart += this._leftArrow.get_preferred_width(-1)[1] +
+                this.get_theme_node().get_length('spacing');
+        }
+        let view = splitAtNotch(viewStart, place.notch) ?? { before: 0, gap: 0 };
+        let scroll = Math.trunc(this._getHAdjustment()?.value ?? 0);
+        let gapX = widths.reduce((sum, width) => sum + width + spacing, 0);
+
+        let splitButton = null;
+        let x = 0;
+        buttons.forEach((button, i) => {
+            let width = widths[i];
+            let padding = i < count ? 0 : pad;
+            let { main, rest } = placeAtNotch(x + padding - scroll, width, view);
+
+            this._setButtonWidth(button, width);
+            button.translation_x = place.rtl ? -(padding + main.shift) : padding + main.shift;
+            if (rest) {
+                splitButton = button;
+                this._setSplitButton(button);
+                this._showPiece(button, width, main, place.rtl);
+                this._showPiece(this._splitClone, width, rest, place.rtl);
+                // The clone is laid out at the left edge of the gap
+                let offset = x + padding + rest.shift - gapX;
+                this._splitClone.translation_x = place.rtl
+                    ? gapWidth - width - offset : offset;
+            } else {
+                button.remove_clip();
+            }
+            x += width + spacing;
+        });
+        if (!splitButton) {
+            this._setSplitButton(null);
+        }
+    }
+
+    // -1 gives the button its own width back
+    _setButtonWidth(button, width) {
+        if (width !== (button._setWidth ?? -1)) {
+            button._setWidth = width;
+            button.set_width(width);
+        }
+    }
+
+    _showPiece(actor, width, { from, to }, rtl) {
+        actor.set_clip(rtl ? width - to : from, 0, to - from, Main.panel.height);
+    }
+
+    _createSplitClone() {
+        let clone = new Clutter.Clone({ reactive: true, visible: false });
+        this._splitConstraint = new Clutter.BindConstraint({
+            coordinate: Clutter.BindCoordinate.ALL,
+        });
+        clone.add_constraint(this._splitConstraint);
+
+        // It acts like the button it is a piece of
+        clone.connect('enter-event', () => {
+            this._splitButton?.set_hover(true);
+            return Clutter.EVENT_PROPAGATE;
+        });
+        clone.connect('leave-event', () => {
+            this._splitButton?.set_hover(false);
+            return Clutter.EVENT_PROPAGATE;
+        });
+        connectClickHandler(clone, () => this._splitButton?._onClick(), {
+            onMiddleClick: () => this._splitButton?._onMiddleClick?.(),
+            onRightClick: () => this._splitButton?._onRightClick?.(),
+        });
+        return clone;
+    }
+
+    // The button to show a second piece of, or null
+    _setSplitButton(button) {
+        if (button === this._splitButton) {
+            return;
+        }
+        let previous = this._splitButton;
+        this._splitButton = button;
+        // Not the button itself, as the clone would be clipped like it
+        let content = button?.get_first_child() ?? null;
+        this._splitConstraint.source = content;
+        this._splitClone.source = content;
+        this._splitClone.visible = !!button;
+        previous?.sync_hover();
+    }
+
+    _connectButtonClick(button, onClick, options) {
+        button._onClick = onClick;
+        button._onMiddleClick = options.onMiddleClick;
+        button._onRightClick = options.onRightClick;
+        connectClickHandler(button, onClick, options);
+    }
+
+    // Where the first button goes, from the edge of the monitor that the
+    // panel starts at. It is unknown until the taskbar has been laid out, and
+    // again while a rebuild waits for the next layout. The buttons do not
+    // move it, so keep the last known value: treating the notch as absent
+    // would draw one frame with the buttons across it.
+    _getNotchStart(monitor, theme, rtl) {
+        if (this.has_allocation()) {
+            let [x] = this.get_transformed_position();
+            x -= monitor.x;
+            this._notchStart = rtl
+                ? monitor.width - (x + this.width - theme.get_padding(St.Side.RIGHT))
+                : x + theme.get_padding(St.Side.LEFT);
+        }
+        return this._notchStart;
+    }
+
+    // The start of the row and the notch, both from the edge of the monitor
+    // that the panel starts at. Null when there is no notch to avoid.
+    _getNotchPlace() {
+        let monitor = Main.layoutManager.primaryMonitor;
+        if (!this._notch || !monitor) {
+            return null;
+        }
+
+        let rtl = this.get_text_direction() === Clutter.TextDirection.RTL;
+        let start = this._getNotchStart(monitor, this.get_theme_node(), rtl);
+        if (start === null) {
+            return null;
+        }
+        let notch = rtl ? mirrorNotch(this._notch, monitor.width) : this._notch;
+        return { start, notch, rtl };
     }
 
     // Keep the focused window's button within the visible part of the taskbar.
@@ -322,17 +539,25 @@ class PrayaTaskbar extends St.BoxLayout {
             this._scrollLaterId = 0;
 
             let adjustment = this._getHAdjustment();
-            if (buttonDisposed || !adjustment || !button.get_parent() || adjustment.page_size <= 0) {
+            if (buttonDisposed || !adjustment || adjustment.page_size <= 0) {
                 return GLib.SOURCE_REMOVE;
             }
 
             let box = button.get_allocation_box();
             let max = Math.max(0, adjustment.upper - adjustment.page_size);
-            if (box.x1 < adjustment.value) {
-                adjustment.value = Math.max(0, box.x1);
-            } else if (box.x2 > adjustment.value + adjustment.page_size) {
-                adjustment.value = Math.min(max, box.x2 - adjustment.page_size);
+            let { x1, x2 } = box;
+            if (this._box.get_text_direction() === Clutter.TextDirection.RTL) {
+                [x1, x2] = [adjustment.upper - x2, adjustment.upper - x1];
             }
+            // The notch hides a part of the row
+            let hidden = this._notchGap.visible ? this._notchGap.width : 0;
+            let page = Math.max(0, adjustment.page_size - hidden);
+            if (x1 < adjustment.value) {
+                adjustment.value = Math.max(0, x1);
+            } else if (x2 > adjustment.value + page) {
+                adjustment.value = Math.min(max, x2 - page);
+            }
+            this._updateNotch();
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -448,7 +673,8 @@ class PrayaTaskbar extends St.BoxLayout {
             this._hideTooltip();
 
         // Remove all existing children
-        this._box.destroy_all_children();
+        this._setSplitButton(null);
+        this._getButtons().forEach(button => button.destroy());
 
         // Get all windows on current workspace
         let workspace = global.workspace_manager.get_active_workspace();
@@ -471,7 +697,7 @@ class PrayaTaskbar extends St.BoxLayout {
             if (group.windows.length > GROUP_THRESHOLD) {
                 let button = this._createGroupButton(
                     group.app, group.windows, focusedWindow);
-                this._box.add_child(button);
+                this._box.insert_child_below(button, this._notchGap);
                 if (group.windows.includes(focusedWindow)) {
                     focusedButton = button;
                 }
@@ -479,7 +705,7 @@ class PrayaTaskbar extends St.BoxLayout {
                 for (let window of group.windows) {
                     let button = this._createWindowButton(
                         window, group.app, window === focusedWindow);
-                    this._box.add_child(button);
+                    this._box.insert_child_below(button, this._notchGap);
                     if (window === focusedWindow) {
                         focusedButton = button;
                     }
@@ -496,6 +722,7 @@ class PrayaTaskbar extends St.BoxLayout {
         }
 
         this._updateMaxWidth();
+        this._updateNotch();
         this._updateArrows();
 
         if (focusedButton) {
@@ -597,6 +824,7 @@ class PrayaTaskbar extends St.BoxLayout {
             style_class: 'praya-taskbar-label',
             y_align: Clutter.ActorAlign.CENTER,
         });
+        label.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
         innerBox.add_child(label);
 
         button.add_child(innerBox);
@@ -645,7 +873,7 @@ class PrayaTaskbar extends St.BoxLayout {
         });
 
         // Click/touch handler
-        connectClickHandler(button, () => {
+        this._connectButtonClick(button, () => {
             this._hideTooltip();
 
             // Ignore clicks during cooldown after hover-unminimize
@@ -722,11 +950,13 @@ class PrayaTaskbar extends St.BoxLayout {
         if (displayName.length > 20) {
             displayName = displayName.substring(0, 18) + '...';
         }
-        innerBox.add_child(new St.Label({
+        let label = new St.Label({
             text: displayName,
             style_class: 'praya-taskbar-label',
             y_align: Clutter.ActorAlign.CENTER,
-        }));
+        });
+        label.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
+        innerBox.add_child(label);
 
         innerBox.add_child(new St.Label({
             text: `${windows.length}`,
@@ -737,7 +967,7 @@ class PrayaTaskbar extends St.BoxLayout {
         button.add_child(innerBox);
 
         // Both left and right click open the window list
-        connectClickHandler(button, () => {
+        this._connectButtonClick(button, () => {
             this._hideTooltip();
             this._showGroupMenu(button, app, windows);
         }, {
@@ -953,6 +1183,8 @@ class PrayaTaskbar extends St.BoxLayout {
         }
 
         this._removeScrollLater();
+        this._notch = null;
+        this._removeNotchLater();
 
         for (let sig of this._panelSignals || []) {
             sig.object.disconnect(sig.id);

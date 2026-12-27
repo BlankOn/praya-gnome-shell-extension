@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: praya\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-19 17:56+0700\n"
+"POT-Creation-Date: 2026-12-25 15:50+0700\n"
 "PO-Revision-Date: 2026-02-19 17:13+0700\n"
 "Last-Translator: \n"
 "Language-Team: Indonesian\n"
@@ -16,212 +16,212 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: extension.js:1393
+#: extension.js:1654
 msgid "Bad Posture Detected"
 msgstr "Postur Buruk Terdeteksi"
 
-#: extension.js:1399
+#: extension.js:1660
 msgid "Please correct your posture"
 msgstr "Silakan perbaiki postur tubuh Anda"
 
-#: extension.js:1435
+#: extension.js:1696
 msgid "Click anywhere to dismiss (10s pause)"
 msgstr "Klik di mana saja untuk menutup (jeda 10 detik)"
 
-#: extension.js:1461 praya-preferences.py:581
+#: extension.js:1722 praya-preferences.py:745
 msgid "Recalibrate"
 msgstr "Kalibrasi Ulang"
 
-#: extension.js:1473
+#: extension.js:1734
 msgid "Disable Posture Monitoring Service"
 msgstr "Nonaktifkan Layanan Pemantau Postur"
 
-#: indicator.js:222 indicator.js:242
-#, fuzzy
+#: indicator.js:227 indicator.js:247
 msgid "Start"
-msgstr "Mulai Ulang"
+msgstr "Mulai"
 
-#: indicator.js:500
+#: indicator.js:505
 msgid "Unpin"
 msgstr "Lepas Pin"
 
-#: indicator.js:500
+#: indicator.js:505
 msgid "Pin to Menu"
 msgstr "Sematkan ke Menu"
 
-#: indicator.js:1638
+#: indicator.js:1821
 msgid "Menu"
 msgstr "Menu"
 
-#: indicator.js:1722 indicator.js:1866 indicator.js:3358
+#: indicator.js:1905 indicator.js:2049 indicator.js:3543
 msgid "Applications"
 msgstr "Aplikasi"
 
-#: indicator.js:1734 indicator.js:2037
+#: indicator.js:1917 indicator.js:2220
 msgid "Places"
 msgstr "Lokasi"
 
-#: indicator.js:1749 indicator.js:3441
+#: indicator.js:1932 indicator.js:3626
 msgid "System Settings"
 msgstr "Pengaturan Sistem"
 
-#: indicator.js:1769 praya-preferences.py:212
+#: indicator.js:1952 praya-preferences.py:320
 msgid "Praya Preferences"
 msgstr "Preferensi Praya"
 
-#: indicator.js:1813 indicator.js:3467
+#: indicator.js:1996 indicator.js:3652
 msgid "About BlankOn"
 msgstr "Tentang BlankOn"
 
-#: indicator.js:1846
+#: indicator.js:2029
 msgid "Sound & Video"
 msgstr "Suara & Video"
 
-#: indicator.js:1847
+#: indicator.js:2030
 msgid "Audio"
 msgstr "Audio"
 
-#: indicator.js:1848
+#: indicator.js:2031
 msgid "Video"
 msgstr "Video"
 
-#: indicator.js:1849
+#: indicator.js:2032
 msgid "Development"
 msgstr "Pengembangan"
 
-#: indicator.js:1850
+#: indicator.js:2033
 msgid "Education"
 msgstr "Pendidikan"
 
-#: indicator.js:1851
+#: indicator.js:2034
 msgid "Games"
 msgstr "Permainan"
 
-#: indicator.js:1852
+#: indicator.js:2035
 msgid "Graphics"
 msgstr "Grafis"
 
-#: indicator.js:1853
+#: indicator.js:2036
 msgid "Internet"
 msgstr "Internet"
 
-#: indicator.js:1854
+#: indicator.js:2037
 msgid "Office"
 msgstr "Perkantoran"
 
-#: indicator.js:1855
+#: indicator.js:2038
 msgid "Science"
 msgstr "Sains"
 
-#: indicator.js:1856 indicator.js:3428
+#: indicator.js:2039 indicator.js:3613
 msgid "Settings"
 msgstr "Pengaturan"
 
-#: indicator.js:1857
+#: indicator.js:2040
 msgid "System Tools"
 msgstr "Peralatan Sistem"
 
-#: indicator.js:1858
+#: indicator.js:2041
 msgid "Accessories"
 msgstr "Aksesoris"
 
-#: indicator.js:1859
+#: indicator.js:2042
 msgid "Other"
 msgstr "Lainnya"
 
-#: indicator.js:1925 indicator.js:1983
+#: indicator.js:2108 indicator.js:2166
 msgid "No applications found."
 msgstr "Tidak ada aplikasi ditemukan."
 
-#: indicator.js:2050
+#: indicator.js:2233
 msgid "Home"
 msgstr "Beranda"
 
-#: indicator.js:2062
+#: indicator.js:2245
 msgid "Documents"
 msgstr "Dokumen"
 
-#: indicator.js:2075
+#: indicator.js:2258
 msgid "Downloads"
 msgstr "Unduhan"
 
-#: indicator.js:2088
+#: indicator.js:2271
 msgid "Pictures"
 msgstr "Gambar"
 
-#: indicator.js:2101
+#: indicator.js:2284
 msgid "Music"
 msgstr "Musik"
 
-#: indicator.js:2114
+#: indicator.js:2297
 msgid "Videos"
 msgstr "Video"
 
-#: indicator.js:2375
+#: indicator.js:2587
 msgid "Searching…"
 msgstr "Mencari…"
 
-#: indicator.js:2496 indicator.js:2497
+#: indicator.js:2708 indicator.js:2709
 msgid "No results found."
 msgstr "Tidak ada hasil ditemukan."
 
-#: indicator.js:2496
+#: indicator.js:2708
 msgid "Press Enter to chat with AI..."
 msgstr "Tekan Enter untuk ngobrol dengan AI..."
 
-#: indicator.js:2545
+#: indicator.js:2757
 #, javascript-format
 msgid "Search the web for “%s”"
 msgstr "Cari di web untuk “%s”"
 
-#: indicator.js:3114
+#: indicator.js:3326
 msgid "Lock"
 msgstr "Kunci"
 
-#: indicator.js:3126
+#: indicator.js:3338
 msgid "Log Out"
 msgstr "Keluar"
 
-#: indicator.js:3138
+#: indicator.js:3350
 msgid "Power"
 msgstr "Daya"
 
-#: indicator.js:3153
+#: indicator.js:3365
 msgid "Suspend"
 msgstr "Tidurkan"
 
-#: indicator.js:3165
+#: indicator.js:3377
 msgid "Restart"
 msgstr "Mulai Ulang"
 
-#: indicator.js:3177
+#: indicator.js:3389
 msgid "Power Off"
 msgstr "Matikan"
 
-#: indicator.js:3285
+#: indicator.js:3497
 msgid "Type to search..."
 msgstr "Ketik untuk mencari..."
 
-#: indicator.js:3294
+#: indicator.js:3510
 msgid "Search or ask..."
 msgstr "Cari atau tanya..."
 
+#: indicator.js:3510
 msgid "Search..."
 msgstr "Cari..."
 
-#: indicator.js:3480
+#: indicator.js:3665
 msgid "BlankOn Linux"
 msgstr "BlankOn Linux"
 
-#: indicator.js:3492
+#: indicator.js:3677
 msgid "BlankOn Foundation"
 msgstr "Yayasan BlankOn"
 
-#: indicator.js:3504
+#: indicator.js:3689
 msgid "Praya Shell Extension"
 msgstr "Ekstensi Praya Shell"
 
-#: indicator.js:3516
+#: indicator.js:3701
 msgid "Donate"
 msgstr "Donasi"
 
@@ -229,192 +229,212 @@ msgstr "Donasi"
 msgid "System"
 msgstr "Sistem"
 
-#: chatbot.js:236 praya-preferences.py:610
+#: chatbot.js:219 praya-preferences.py:774
 msgid "Artificial Intelligence"
 msgstr "Kecerdasan Buatan"
 
-#: chatbot.js:313
+#: chatbot.js:296
 msgid "Type a message... (Shift+Enter for new line)"
 msgstr "Ketik pesan... (Shift+Enter untuk baris baru)"
 
-#: chatbot.js:543 chatbot.js:560
+#: chatbot.js:531 chatbot.js:548
 msgid "Thinking"
 msgstr "Berpikir"
 
-#: taskbar.js:648
+#: taskbar.js:724 taskbar.js:857
+msgid "Window"
+msgstr "Jendela"
+
+#: taskbar.js:930
 msgid "Minimize All"
 msgstr "Minimalkan Semua"
 
-#: taskbar.js:656
+#: taskbar.js:938
 msgid "Close All"
 msgstr "Tutup Semua"
 
-#: taskbar.js:698
+#: taskbar.js:981
 msgid "Minimize"
 msgstr "Minimalkan"
 
-#: taskbar.js:707
+#: taskbar.js:990
 msgid "Maximize"
 msgstr "Maksimalkan"
 
-#: taskbar.js:719
+#: taskbar.js:1002
 msgid "Close"
 msgstr "Tutup"
 
-#: taskbar.js:726
+#: taskbar.js:1009
 msgid "Force Close"
 msgstr "Paksa Tutup"
 
-#: taskbar.js:730
+#: taskbar.js:1013
 msgid "Move"
 msgstr "Pindahkan"
 
-#: praya-preferences.py:123
+#: praya-preferences.py:144
 msgid "Custom"
 msgstr "Khusus"
 
-#: praya-preferences.py:248
+#: praya-preferences.py:357
 msgid "Panel"
 msgstr "Panel"
 
-#: praya-preferences.py:256
+#: praya-preferences.py:365
 msgid "Panel Options"
 msgstr "Opsi Panel"
 
-#: praya-preferences.py:259
+#: praya-preferences.py:368
 msgid "App menu layout"
 msgstr "Tata letak menu aplikasi"
 
-#: praya-preferences.py:260
+#: praya-preferences.py:369
 msgid "Grid"
 msgstr "Kisi"
 
-#: praya-preferences.py:260
+#: praya-preferences.py:369
 msgid "List"
 msgstr "Daftar"
 
-#: praya-preferences.py:267
+#: praya-preferences.py:376
 msgid "Grid columns"
 msgstr "Kolom kisi"
 
-#: praya-preferences.py:268
+#: praya-preferences.py:377
 msgid "3 Columns"
 msgstr "3 Kolom"
 
-#: praya-preferences.py:268
+#: praya-preferences.py:377
 msgid "4 Columns"
 msgstr "4 Kolom"
 
-#: praya-preferences.py:276
+#: praya-preferences.py:385
 msgid "Position"
 msgstr "Posisi"
 
-#: praya-preferences.py:277
+#: praya-preferences.py:386
 msgid "Top"
 msgstr "Atas"
 
-#: praya-preferences.py:277
+#: praya-preferences.py:386
 msgid "Bottom"
 msgstr "Bawah"
 
-#: praya-preferences.py:284
+#: praya-preferences.py:394
+msgid "Split the taskbar around the notch"
+msgstr "Bagi bilah tugas di sekitar notch"
+
+#: praya-preferences.py:395
+msgid "For MacBooks with a camera notch, when the panel is at the top."
+msgstr "Untuk MacBook dengan notch kamera, saat panel berada di atas."
+
+#: praya-preferences.py:411
 msgid "Floating panel"
 msgstr "Panel mengambang"
 
-#: praya-preferences.py
+#: praya-preferences.py:418
 msgid "Panel height"
 msgstr "Tinggi panel"
 
-#: praya-preferences.py
+#: praya-preferences.py:419
 msgid "Height of the panel, from 100% (normal) to 200%."
 msgstr "Tinggi panel, dari 100% (normal) hingga 200%."
 
-#: praya-preferences.py:293
+#: praya-preferences.py:434
+msgid "Panel opacity"
+msgstr "Opasitas panel"
+
+#: praya-preferences.py:435
+msgid "Transparency of the panel, from 20% to 100%."
+msgstr "Transparansi panel, dari 20% hingga 100%."
+
+#: praya-preferences.py:457
 msgid "Search"
 msgstr "Pencarian"
 
-#: praya-preferences.py:294
+#: praya-preferences.py:458
 msgid "Where the “Search the web” result in the menu sends your query."
 msgstr "Ke mana hasil “Cari di web” di menu mengirim kueri Anda."
 
-#: praya-preferences.py:297
+#: praya-preferences.py:461
 msgid "Search engine"
 msgstr "Mesin pencari"
 
-#: praya-preferences.py:309
+#: praya-preferences.py:473
 msgid "Custom search URL"
 msgstr "URL pencarian khusus"
 
-#: praya-preferences.py:313
+#: praya-preferences.py:477
 #, python-format
 msgid "Use %s where the search terms should go."
 msgstr "Gunakan %s di tempat kata pencarian diletakkan."
 
-#: praya-preferences.py:321
+#: praya-preferences.py:485
 msgid "Activate on Hover"
 msgstr "Aktifkan saat Kursor Mendekat"
 
-#: praya-preferences.py:324
+#: praya-preferences.py:488
 msgid "Main menu"
 msgstr "Menu utama"
 
-#: praya-preferences.py:325
+#: praya-preferences.py:489
 msgid "Taskbar"
 msgstr "Bilah tugas"
 
-#: praya-preferences.py:326
+#: praya-preferences.py:490
 msgid "Show Desktop"
 msgstr "Tampilkan Desktop"
 
-#: praya-preferences.py:327
+#: praya-preferences.py:491
 msgid "Calendar"
 msgstr "Kalender"
 
-#: praya-preferences.py:328
+#: praya-preferences.py:492
 msgid "Quick Access"
 msgstr "Akses Cepat"
 
-#: praya-preferences.py:341
+#: praya-preferences.py:505
 msgid "Performance"
 msgstr "Performa"
 
-#: praya-preferences.py:343
+#: praya-preferences.py:507
 msgid "Low-spec Mode"
 msgstr "Mode Spek Rendah"
 
-#: praya-preferences.py:369
+#: praya-preferences.py:533
 msgid "Start Button"
 msgstr "Tombol Mulai"
 
-#: praya-preferences.py:370
+#: praya-preferences.py:534
 msgid "Choose what the Praya start button shows."
 msgstr "Pilih apa yang ditampilkan tombol mulai Praya."
 
-#: praya-preferences.py:375
+#: praya-preferences.py:539
 msgid "Icon type"
 msgstr "Jenis ikon"
 
-#: praya-preferences.py:378
+#: praya-preferences.py:542
 msgid "Default logo"
 msgstr "Logo bawaan"
 
-#: praya-preferences.py:379 praya-preferences.py:395
+#: praya-preferences.py:543 praya-preferences.py:559
 msgid "Custom image"
 msgstr "Gambar khusus"
 
-#: praya-preferences.py:380 praya-preferences.py:411
+#: praya-preferences.py:544 praya-preferences.py:575
 msgid "GNOME icon"
 msgstr "Ikon GNOME"
 
-#: praya-preferences.py:381 praya-preferences.py:431
+#: praya-preferences.py:545 praya-preferences.py:595
 msgid "Text"
 msgstr "Teks"
 
-#: praya-preferences.py:382
+#: praya-preferences.py:546
 msgid "Icon and text"
 msgstr "Ikon dan teks"
 
-#: praya-preferences.py:396
+#: praya-preferences.py:560
 msgid ""
 "Suggested 32×32 px, or any width up to 32 px high. Larger images are scaled "
 "to fit the panel."
@@ -422,154 +442,153 @@ msgstr ""
 "Disarankan 32×32 px, atau lebar berapa pun dengan tinggi maksimal 32 px. "
 "Gambar yang lebih besar akan disesuaikan agar pas dengan panel."
 
-#: praya-preferences.py:404
+#: praya-preferences.py:568
 msgid "Choose…"
 msgstr "Pilih…"
 
-#: praya-preferences.py:412
-#, fuzzy
+#: praya-preferences.py:576
 msgid "Other…"
-msgstr "Lainnya"
+msgstr "Lainnya…"
 
-#: praya-preferences.py:423
+#: praya-preferences.py:587
 msgid "Custom icon name"
 msgstr "Nama ikon khusus"
 
-#: praya-preferences.py:499
+#: praya-preferences.py:663
 msgid "Choose start button image"
 msgstr "Pilih gambar tombol mulai"
 
-#: praya-preferences.py:502
+#: praya-preferences.py:666
 msgid "Images"
 msgstr "Gambar"
 
-#: praya-preferences.py:548
+#: praya-preferences.py:712
 msgid "Services"
 msgstr "Layanan"
 
-#: praya-preferences.py:553
+#: praya-preferences.py:717
 msgid "Praya Service"
 msgstr "Layanan Praya"
 
-#: praya-preferences.py:555
+#: praya-preferences.py:719
 msgid "Status"
 msgstr "Status"
 
-#: praya-preferences.py:556 praya-preferences.py:875
+#: praya-preferences.py:720 praya-preferences.py:1139
 msgid "Checking..."
 msgstr "Memeriksa..."
 
-#: praya-preferences.py:570
+#: praya-preferences.py:734
 msgid "Posture Monitoring"
 msgstr "Pemantauan Postur"
 
-#: praya-preferences.py:571 praya-preferences.py:611
+#: praya-preferences.py:735 praya-preferences.py:775
 msgid "(Experimental)"
 msgstr "(Eksperimental)"
 
-#: praya-preferences.py:574 praya-preferences.py:614
+#: praya-preferences.py:738 praya-preferences.py:778
 msgid "Enable"
 msgstr "Aktifkan"
 
-#: praya-preferences.py:580
+#: praya-preferences.py:744
 msgid "Calibration"
 msgstr "Kalibrasi"
 
-#: praya-preferences.py:588
+#: praya-preferences.py:752
 msgid "Current"
 msgstr "Saat ini"
 
-#: praya-preferences.py:589
+#: praya-preferences.py:753
 msgid "Waiting for data..."
 msgstr "Menunggu data..."
 
-#: praya-preferences.py:595
+#: praya-preferences.py:759
 msgid "Level"
 msgstr "Tingkat"
 
-#: praya-preferences.py:620
+#: praya-preferences.py:784
 msgid "Provider"
 msgstr "Penyedia"
 
-#: praya-preferences.py:633
-msgid "Model"
-msgstr "Model"
-
-#: praya-preferences.py:639
-msgid "API Key"
-msgstr "Kunci API"
-
-#: praya-preferences.py:653
-msgid "About Praya"
-msgstr "Tentang Praya"
-
-#: praya-preferences.py:660
-msgid "Version"
-msgstr "Versi"
-
-#: praya-preferences.py:668
-msgid "Author"
-msgstr "Pembuat"
-
-#: praya-preferences.py:675
-msgid "Source Code"
-msgstr "Sumber kode"
-
-#: praya-preferences.py:685
-msgid "License"
-msgstr "Lisensi"
-
-#: praya-preferences.py:694
-msgid "Contributors"
-msgstr "Kontributor"
-
-#: praya-preferences.py:883
-msgid "Running"
-msgstr "Berjalan"
-
-#: praya-preferences.py:886
-msgid "Stopped"
-msgstr "Berhenti"
-
-#: praya-preferences.py:889
-msgid "Unknown"
-msgstr "Tidak diketahui"
-
-#: praya-preferences.py:892
-msgid "Error checking status"
-msgstr "Gagal memeriksa status"
-
-#: praya-preferences.py:903
-msgid "D-Bus not available"
-msgstr "D-Bus tidak tersedia"
-
-#: praya-preferences.py:923
-msgid "Service unavailable"
-msgstr "Layanan tidak tersedia"
-
-#: praya-preferences.py:703
+#: praya-preferences.py:797
 msgid "Base URL"
 msgstr "URL dasar"
 
-#: praya-preferences.py:706
+#: praya-preferences.py:800
 msgid "For example http://localhost:8080/v1 or https://api.example.com/v1"
 msgstr "Misalnya http://localhost:8080/v1 atau https://api.example.com/v1"
 
-#: praya-preferences.py:729
+#: praya-preferences.py:805 praya-preferences.py:811
+msgid "Model"
+msgstr "Model"
+
+#: praya-preferences.py:816 praya-preferences.py:1113
+msgid "API Key"
+msgstr "Kunci API"
+
+#: praya-preferences.py:823
 msgid "Unencrypted connection"
 msgstr "Koneksi tidak terenkripsi"
 
-#: praya-preferences.py:730
+#: praya-preferences.py:824
 msgid ""
-"The API key and messages are sent without encryption. "
-"Use https:// unless the server is on this computer."
+"The API key and messages are sent without encryption. Use https:// unless "
+"the server is on this computer."
 msgstr ""
-"Kunci API dan pesan dikirim tanpa enkripsi. "
-"Gunakan https:// kecuali server berada di komputer ini."
+"Kunci API dan pesan dikirim tanpa enkripsi. Gunakan https:// kecuali server "
+"berada di komputer ini."
 
-#: praya-preferences.py:998
+#: praya-preferences.py:844
+msgid "About Praya"
+msgstr "Tentang Praya"
+
+#: praya-preferences.py:851
+msgid "Version"
+msgstr "Versi"
+
+#: praya-preferences.py:859
+msgid "Author"
+msgstr "Pembuat"
+
+#: praya-preferences.py:866
+msgid "Source Code"
+msgstr "Sumber kode"
+
+#: praya-preferences.py:876
+msgid "License"
+msgstr "Lisensi"
+
+#: praya-preferences.py:885
+msgid "Contributors"
+msgstr "Kontributor"
+
+#: praya-preferences.py:1113
 msgid "API Key (optional)"
 msgstr "Kunci API (opsional)"
+
+#: praya-preferences.py:1147
+msgid "Running"
+msgstr "Berjalan"
+
+#: praya-preferences.py:1150
+msgid "Stopped"
+msgstr "Berhenti"
+
+#: praya-preferences.py:1153
+msgid "Unknown"
+msgstr "Tidak diketahui"
+
+#: praya-preferences.py:1156
+msgid "Error checking status"
+msgstr "Gagal memeriksa status"
+
+#: praya-preferences.py:1167
+msgid "D-Bus not available"
+msgstr "D-Bus tidak tersedia"
+
+#: praya-preferences.py:1187
+msgid "Service unavailable"
+msgstr "Layanan tidak tersedia"
 
 #~ msgid "Icon size"
 #~ msgstr "Ukuran ikon"

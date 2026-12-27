@@ -86,6 +86,13 @@ class PanelHeightTest(unittest.TestCase):
             self.assertEqual(getattr(prefs, name), int(match.group(1)))
 
 
+class NotchTest(unittest.TestCase):
+    def test_off_by_default_on_both_sides(self):
+        self.assertIs(prefs.DEFAULT_SERVICES_CONFIG['taskbarAvoidNotch'], False)
+        with open(os.path.join(_HERE, 'extension.js')) as f:
+            self.assertIn('taskbarAvoidNotch: false,', f.read())
+
+
 class ContributorsTest(unittest.TestCase):
     def test_contributors_are_well_formed(self):
         self.assertGreater(len(prefs.CONTRIBUTORS), 0)

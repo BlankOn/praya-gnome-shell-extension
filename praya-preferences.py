@@ -163,6 +163,7 @@ DEFAULT_SERVICES_CONFIG = {
     'panelPosition': 'top',
     'panelOpacity': 100,
     'panelHeight': PANEL_HEIGHT_MIN,
+    'taskbarAvoidNotch': False,
     'searchEngine': DEFAULT_SEARCH_ENGINE,
     'searchEngineCustomUrl': '',
     'startButton': {
@@ -386,6 +387,16 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._position_row.set_selected(0 if self._services.get('panelPosition', 'top') == 'top' else 1)
         self._position_row.connect('notify::selected', self._on_position_changed)
         panel_group.add(self._position_row)
+
+        # Taskbar around the notch
+        self._notch_row = Adw.SwitchRow(
+            title=_('Split the taskbar around the notch'),
+            subtitle=_('For MacBooks with a camera notch, when the panel is at the top.'),
+        )
+        self._notch_row.set_active(self._services.get('taskbarAvoidNotch', False))
+        self._notch_row.set_sensitive(self._services.get('panelPosition', 'top') == 'top')
+        self._notch_row.connect('notify::active', self._on_notch_changed)
+        panel_group.add(self._notch_row)
 
         # Floating panel
         self._floating_row = Adw.SwitchRow(title=_('Floating panel'))
@@ -912,6 +923,11 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
     def _on_position_changed(self, row, _pspec):
         val = 'top' if row.get_selected() == 0 else 'bottom'
         self._services['panelPosition'] = val
+        self._notch_row.set_sensitive(val == 'top')
+        self._save_services()
+
+    def _on_notch_changed(self, row, _pspec):
+        self._services['taskbarAvoidNotch'] = row.get_active()
         self._save_services()
 
     def _on_floating_changed(self, row, _pspec):

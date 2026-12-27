@@ -24,12 +24,14 @@ export function clampPanelHeight(value) {
 }
 
 // Inline CSS for the panel, or '' to leave the theme's height alone.
-// themeHeight is in physical pixels, while St multiplies CSS px by
+// The panel is at least minHeight tall, for the display's notch.
+// Both heights are in physical pixels, while St multiplies CSS px by
 // scaleFactor, so divide it out.
-export function panelHeightCss(themeHeight, percent, scaleFactor = 1) {
-    let clamped = clampPanelHeight(percent);
-    if (clamped === PANEL_HEIGHT_MIN || !(themeHeight > 0)) return '';
-    return `height: ${Math.round(themeHeight * clamped / 100 / scaleFactor)}px;`;
+export function panelHeightCss(themeHeight, percent, scaleFactor = 1, minHeight = 0) {
+    if (!(themeHeight > 0)) return '';
+    let height = Math.max(themeHeight * clampPanelHeight(percent) / 100, minHeight);
+    if (height === themeHeight) return '';
+    return `height: ${Math.round(height / scaleFactor)}px;`;
 }
 
 // Return the panel's inline style with ours included, keeping what others

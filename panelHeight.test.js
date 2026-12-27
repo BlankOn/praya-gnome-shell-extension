@@ -39,6 +39,13 @@ test('panelHeightCss accounts for the display scale factor', () => {
     assert.equal(panelHeightCss(64, 200, 2), 'height: 64px;');
 });
 
+test('panelHeightCss covers the notch', () => {
+    assert.equal(panelHeightCss(32, 100, 1, 48), 'height: 48px;');
+    assert.equal(panelHeightCss(32, 140, 1, 48), 'height: 48px;');
+    assert.equal(panelHeightCss(32, 200, 1, 48), 'height: 64px;');
+    assert.equal(panelHeightCss(32, 100, 1, 20), '');
+});
+
 test('panelHeightCss ignores an unknown theme height', () => {
     assert.equal(panelHeightCss(0, 200), '');
     assert.equal(panelHeightCss(NaN, 200), '');

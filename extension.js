@@ -31,6 +31,7 @@ import { extensionsToDisable, rivalsOf } from './rivals.js';
 import { PrayaIndicator } from './indicator.js';
 import { PrayaTaskbar } from './taskbar.js';
 import { OverviewPanel } from './overviewPanel.js';
+import { findNotch } from './notchMonitor.js';
 import { panelHeightCss, withPanelStyle } from './panelHeight.js';
 import { repairLeftoverPortal } from './sessionRepair.js';
 import { connectClickHandler } from './touch-helper.js';
@@ -95,6 +96,7 @@ export default class PrayaExtension extends Extension {
             this._applyPanelPosition(this._panelPosition || 'top');
             this._removeWorkAreaMargins();
             this._setupWorkAreaMargins();
+            this._applyNotch();
             this._updateAllWindowsIconGeometry();
         });
         // Defer services start and panel re-apply to after GNOME Shell
@@ -139,6 +141,7 @@ export default class PrayaExtension extends Extension {
         // Add taskbar to the left box, after indicator (index 1)
         this._taskbar = new PrayaTaskbar();
         Main.panel._leftBox.insert_child_at_index(this._taskbar, 1);
+        this._applyNotch();
 
         // Add show desktop button to far right of panel
         // Outer: black hover area, no margin, fills panel height
@@ -278,6 +281,7 @@ export default class PrayaExtension extends Extension {
             panelPosition: 'top',
             panelOpacity: 100,
             panelHeight: 100,
+            taskbarAvoidNotch: false,
             searchEngine: 'google',
             searchEngineCustomUrl: '',
             startButton: {
@@ -410,6 +414,10 @@ export default class PrayaExtension extends Extension {
         // Apply panel height change
         if (oldConfig.panelHeight !== newConfig.panelHeight)
             this._applyPanelHeight();
+
+        // Apply taskbar around the notch change
+        if (oldConfig.taskbarAvoidNotch !== newConfig.taskbarAvoidNotch)
+            this._applyNotch();
 
         // Low-spec mode forces full opacity; restore the saved value when off.
         if (oldConfig.lowspecEnabled !== newConfig.lowspecEnabled) {
@@ -710,7 +718,8 @@ export default class PrayaExtension extends Extension {
         let height = panelHeightCss(
             Main.panel.get_theme_node().get_length('height'),
             this._servicesConfig?.panelHeight,
-            St.ThemeContext.get_for_stage(global.stage).scale_factor);
+            St.ThemeContext.get_for_stage(global.stage).scale_factor,
+            this._notch?.height);
         this._panelStyle = background + height;
         this._restorePanelStyle();
     }
@@ -728,6 +737,17 @@ export default class PrayaExtension extends Extension {
         this._applyPanelOpacity();
         this._applyPanelPosition(this._panelPosition || 'top');
         this._updateAllWindowsIconGeometry();
+    }
+
+    // Apply the taskbarAvoidNotch setting: the taskbar continues on the other
+    // side of the notch, and the panel is tall enough to cover it.
+    _applyNotch() {
+        let hadNotch = !!this._notch;
+        this._notch = this._servicesConfig?.taskbarAvoidNotch &&
+            this._panelPosition !== 'bottom' ? findNotch() : null;
+        this._taskbar?.setNotch(this._notch);
+        if (hadNotch || this._notch)
+            this._applyPanelHeight();
     }
 
     _watchPanelStyle() {
@@ -830,6 +850,7 @@ export default class PrayaExtension extends Extension {
 
     setPanelPosition(position) {
         this._applyPanelPosition(position);
+        this._applyNotch();
         this._removeWorkAreaMargins();
         this._setupWorkAreaMargins();
         this._updateAllWindowsIconGeometry();
@@ -2653,6 +2674,7 @@ export default class PrayaExtension extends Extension {
         if (this._taskbar) {
             this._taskbar.destroy();
             this._taskbar = null;
+            this._notch = null;
         }
 
         if (this._indicator) {
