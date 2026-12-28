@@ -843,6 +843,14 @@ class PrayaIndicator extends PanelMenu.Button {
         this._overviewPinned = false;
     }
 
+    // The panel could not be put in the overview. Leave nothing of it behind.
+    abortOverviewPanel() {
+        this._followsOverview = false;
+        this._overviewPinned = false;
+        this._isPanelTransitioning = false;
+        this._hidePanel({ immediate: true });
+    }
+
     _showPanel({ followOverview = false } = {}) {
         // Prevent overlapping show/hide transitions
         if (this._isPanelTransitioning) return;

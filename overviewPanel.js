@@ -37,7 +37,14 @@ export class OverviewPanel {
         this._adjustmentId = this._adjustment.connect('notify::value',
             () => this._sync());
         this._overviewIds = [
-            Main.overview.connect('showing', () => this._begin()),
+            Main.overview.connect('showing', () => {
+                try {
+                    this._begin();
+                } catch (e) {
+                    logError(e, 'Praya: could not show the panel in the overview');
+                    this._end(true);
+                }
+            }),
             Main.overview.connect('shown', () => this._sync()),
             Main.overview.connect('hidden', () => this._end()),
         ];
@@ -142,7 +149,7 @@ export class OverviewPanel {
         // GNOME sends whatever is typed to its own search entry. It sets this
         // up every time the overview opens, so undo it every time.
         this._controls.searchEntry.hide();
-        this._controls.searchController._text.set_input_interceptor(null);
+        this._stopSearchOnType();
 
         if (!this._active) {
             this._active = true;
@@ -158,8 +165,23 @@ export class OverviewPanel {
         this._sync();
     }
 
-    _end() {
-        if (!this._active)
+    _stopSearchOnType() {
+        let search = this._controls.searchController;
+        if (search._text.set_input_interceptor) {
+            search._text.set_input_interceptor(null);
+        } else if (search._stageKeyPressId) {
+            // GNOME 50 listens to the stage instead
+            global.stage.disconnect(search._stageKeyPressId);
+            search._stageKeyPressId = 0;
+        }
+    }
+
+    // With @failed, also clean up a panel that was only shown in part: its
+    // invisible areas would take the clicks meant for the top bar.
+    _end(failed = false) {
+        if (failed)
+            this._indicator.abortOverviewPanel();
+        else if (!this._active)
             return;
         this._active = false;
 
