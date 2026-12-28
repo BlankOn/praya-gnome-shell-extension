@@ -35,7 +35,7 @@ from distro import (
 from contributors import CONTRIBUTORS
 
 # -- Keep in sync with constants.js -------------------------------------------
-VERSION = '0.1.54'
+VERSION = '0.1.55'
 
 # -- Keep in sync with PROVIDERS in chatbotEndpoint.js -------------------------
 # Custom providers send requests to a user-supplied base URL and model, stored
@@ -165,6 +165,8 @@ DEFAULT_SERVICES_CONFIG = {
     'panelHeight': PANEL_HEIGHT_MIN,
     'taskbarAvoidNotch': False,
     'appIndicators': True,
+    'workspacePreviews': True,
+    'monitorWorkspaces': True,
     'searchEngine': DEFAULT_SEARCH_ENGINE,
     'searchEngineCustomUrl': '',
     'startButton': {
@@ -406,6 +408,22 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._indicators_row.set_active(self._services.get('appIndicators', True))
         self._indicators_row.connect('notify::active', self._on_indicators_changed)
         panel_group.add(self._indicators_row)
+
+        self._previews_row = Adw.SwitchRow(
+            title=_('Show workspace previews'),
+            subtitle=_('Small previews at the top of the screen while switching workspaces.'),
+        )
+        self._previews_row.set_active(self._services.get('workspacePreviews', True))
+        self._previews_row.connect('notify::active', self._on_previews_changed)
+        panel_group.add(self._previews_row)
+
+        self._monitor_workspaces_row = Adw.SwitchRow(
+            title=_('Separate workspaces on each monitor'),
+            subtitle=_('Every monitor switches between its own workspaces. A new monitor gets half of them.'),
+        )
+        self._monitor_workspaces_row.set_active(self._services.get('monitorWorkspaces', True))
+        self._monitor_workspaces_row.connect('notify::active', self._on_monitor_workspaces_changed)
+        panel_group.add(self._monitor_workspaces_row)
 
         # Floating panel
         self._floating_row = Adw.SwitchRow(title=_('Floating panel'))
@@ -941,6 +959,14 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
 
     def _on_indicators_changed(self, row, _pspec):
         self._services['appIndicators'] = row.get_active()
+        self._save_services()
+
+    def _on_previews_changed(self, row, _pspec):
+        self._services['workspacePreviews'] = row.get_active()
+        self._save_services()
+
+    def _on_monitor_workspaces_changed(self, row, _pspec):
+        self._services['monitorWorkspaces'] = row.get_active()
         self._save_services()
 
     def _on_floating_changed(self, row, _pspec):

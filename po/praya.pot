@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: praya\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-25 15:50+0700\n"
+"POT-Creation-Date: 2026-12-28 15:22+0700\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,23 +17,23 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: extension.js:1654
+#: extension.js:1683
 msgid "Bad Posture Detected"
 msgstr ""
 
-#: extension.js:1660
+#: extension.js:1689
 msgid "Please correct your posture"
 msgstr ""
 
-#: extension.js:1696
+#: extension.js:1725
 msgid "Click anywhere to dismiss (10s pause)"
 msgstr ""
 
-#: extension.js:1722 praya-preferences.py:745
+#: extension.js:1751 praya-preferences.py:763
 msgid "Recalibrate"
 msgstr ""
 
-#: extension.js:1734
+#: extension.js:1763
 msgid "Disable Posture Monitoring Service"
 msgstr ""
 
@@ -65,7 +65,7 @@ msgstr ""
 msgid "System Settings"
 msgstr ""
 
-#: indicator.js:1952 praya-preferences.py:320
+#: indicator.js:1952 praya-preferences.py:322
 msgid "Praya Preferences"
 msgstr ""
 
@@ -230,7 +230,7 @@ msgstr ""
 msgid "System"
 msgstr ""
 
-#: chatbot.js:219 praya-preferences.py:774
+#: chatbot.js:219 praya-preferences.py:792
 msgid "Artificial Intelligence"
 msgstr ""
 
@@ -242,35 +242,35 @@ msgstr ""
 msgid "Thinking"
 msgstr ""
 
-#: taskbar.js:724 taskbar.js:857
+#: taskbar.js:818 taskbar.js:951
 msgid "Window"
 msgstr ""
 
-#: taskbar.js:930
+#: taskbar.js:1024
 msgid "Minimize All"
 msgstr ""
 
-#: taskbar.js:938
+#: taskbar.js:1032
 msgid "Close All"
 msgstr ""
 
-#: taskbar.js:981
+#: taskbar.js:1075
 msgid "Minimize"
 msgstr ""
 
-#: taskbar.js:990
+#: taskbar.js:1084
 msgid "Maximize"
 msgstr ""
 
-#: taskbar.js:1002
+#: taskbar.js:1096
 msgid "Close"
 msgstr ""
 
-#: taskbar.js:1009
+#: taskbar.js:1103
 msgid "Force Close"
 msgstr ""
 
-#: taskbar.js:1013
+#: taskbar.js:1107
 msgid "Move"
 msgstr ""
 
@@ -278,321 +278,339 @@ msgstr ""
 msgid "Custom"
 msgstr ""
 
-#: praya-preferences.py:357
+#: praya-preferences.py:359
 msgid "Panel"
 msgstr ""
 
-#: praya-preferences.py:365
+#: praya-preferences.py:367
 msgid "Panel Options"
 msgstr ""
 
-#: praya-preferences.py:368
+#: praya-preferences.py:370
 msgid "App menu layout"
 msgstr ""
 
-#: praya-preferences.py:369
+#: praya-preferences.py:371
 msgid "Grid"
 msgstr ""
 
-#: praya-preferences.py:369
+#: praya-preferences.py:371
 msgid "List"
 msgstr ""
 
-#: praya-preferences.py:376
+#: praya-preferences.py:378
 msgid "Grid columns"
 msgstr ""
 
-#: praya-preferences.py:377
+#: praya-preferences.py:379
 msgid "3 Columns"
 msgstr ""
 
-#: praya-preferences.py:377
+#: praya-preferences.py:379
 msgid "4 Columns"
 msgstr ""
 
-#: praya-preferences.py:385
+#: praya-preferences.py:387
 msgid "Position"
 msgstr ""
 
-#: praya-preferences.py:386
+#: praya-preferences.py:388
 msgid "Top"
 msgstr ""
 
-#: praya-preferences.py:386
+#: praya-preferences.py:388
 msgid "Bottom"
 msgstr ""
 
-#: praya-preferences.py:394
+#: praya-preferences.py:396
 msgid "Split the taskbar around the notch"
 msgstr ""
 
-#: praya-preferences.py:395
+#: praya-preferences.py:397
 msgid "For MacBooks with a camera notch, when the panel is at the top."
 msgstr ""
 
-#: praya-preferences.py:403
+#: praya-preferences.py:405
 msgid "Show app indicators"
 msgstr ""
 
-#: praya-preferences.py:404
+#: praya-preferences.py:406
 msgid ""
 "Icons of running apps in the panel. Has no effect while a separate app "
 "indicator extension is on."
 msgstr ""
 
-#: praya-preferences.py:411
+#: praya-preferences.py:413
+msgid "Show workspace previews"
+msgstr ""
+
+#: praya-preferences.py:414
+msgid "Small previews at the top of the screen while switching workspaces."
+msgstr ""
+
+#: praya-preferences.py:421
+msgid "Separate workspaces on each monitor"
+msgstr ""
+
+#: praya-preferences.py:422
+msgid ""
+"Every monitor switches between its own workspaces. A new monitor gets half "
+"of them."
+msgstr ""
+
+#: praya-preferences.py:429
 msgid "Floating panel"
 msgstr ""
 
-#: praya-preferences.py:418
+#: praya-preferences.py:436
 msgid "Panel height"
 msgstr ""
 
-#: praya-preferences.py:419
+#: praya-preferences.py:437
 msgid "Height of the panel, from 100% (normal) to 200%."
 msgstr ""
 
-#: praya-preferences.py:434
+#: praya-preferences.py:452
 msgid "Panel opacity"
 msgstr ""
 
-#: praya-preferences.py:435
+#: praya-preferences.py:453
 msgid "Transparency of the panel, from 20% to 100%."
 msgstr ""
 
-#: praya-preferences.py:457
+#: praya-preferences.py:475
 msgid "Search"
 msgstr ""
 
-#: praya-preferences.py:458
+#: praya-preferences.py:476
 msgid "Where the “Search the web” result in the menu sends your query."
 msgstr ""
 
-#: praya-preferences.py:461
+#: praya-preferences.py:479
 msgid "Search engine"
 msgstr ""
 
-#: praya-preferences.py:473
+#: praya-preferences.py:491
 msgid "Custom search URL"
 msgstr ""
 
-#: praya-preferences.py:477
+#: praya-preferences.py:495
 #, python-format
 msgid "Use %s where the search terms should go."
 msgstr ""
 
-#: praya-preferences.py:485
+#: praya-preferences.py:503
 msgid "Activate on Hover"
 msgstr ""
 
-#: praya-preferences.py:488
+#: praya-preferences.py:506
 msgid "Main menu"
 msgstr ""
 
-#: praya-preferences.py:489
+#: praya-preferences.py:507
 msgid "Taskbar"
 msgstr ""
 
-#: praya-preferences.py:490
+#: praya-preferences.py:508
 msgid "Show Desktop"
 msgstr ""
 
-#: praya-preferences.py:491
+#: praya-preferences.py:509
 msgid "Calendar"
 msgstr ""
 
-#: praya-preferences.py:492
+#: praya-preferences.py:510
 msgid "Quick Access"
 msgstr ""
 
-#: praya-preferences.py:505
+#: praya-preferences.py:523
 msgid "Performance"
 msgstr ""
 
-#: praya-preferences.py:507
+#: praya-preferences.py:525
 msgid "Low-spec Mode"
 msgstr ""
 
-#: praya-preferences.py:533
+#: praya-preferences.py:551
 msgid "Start Button"
 msgstr ""
 
-#: praya-preferences.py:534
+#: praya-preferences.py:552
 msgid "Choose what the Praya start button shows."
 msgstr ""
 
-#: praya-preferences.py:539
+#: praya-preferences.py:557
 msgid "Icon type"
 msgstr ""
 
-#: praya-preferences.py:542
+#: praya-preferences.py:560
 msgid "Default logo"
 msgstr ""
 
-#: praya-preferences.py:543 praya-preferences.py:559
+#: praya-preferences.py:561 praya-preferences.py:577
 msgid "Custom image"
 msgstr ""
 
-#: praya-preferences.py:544 praya-preferences.py:575
+#: praya-preferences.py:562 praya-preferences.py:593
 msgid "GNOME icon"
 msgstr ""
 
-#: praya-preferences.py:545 praya-preferences.py:595
+#: praya-preferences.py:563 praya-preferences.py:613
 msgid "Text"
 msgstr ""
 
-#: praya-preferences.py:546
+#: praya-preferences.py:564
 msgid "Icon and text"
 msgstr ""
 
-#: praya-preferences.py:560
+#: praya-preferences.py:578
 msgid ""
 "Suggested 32×32 px, or any width up to 32 px high. Larger images are scaled "
 "to fit the panel."
 msgstr ""
 
-#: praya-preferences.py:568
+#: praya-preferences.py:586
 msgid "Choose…"
 msgstr ""
 
-#: praya-preferences.py:576
+#: praya-preferences.py:594
 msgid "Other…"
 msgstr ""
 
-#: praya-preferences.py:587
+#: praya-preferences.py:605
 msgid "Custom icon name"
 msgstr ""
 
-#: praya-preferences.py:663
+#: praya-preferences.py:681
 msgid "Choose start button image"
 msgstr ""
 
-#: praya-preferences.py:666
+#: praya-preferences.py:684
 msgid "Images"
 msgstr ""
 
-#: praya-preferences.py:712
+#: praya-preferences.py:730
 msgid "Services"
 msgstr ""
 
-#: praya-preferences.py:717
+#: praya-preferences.py:735
 msgid "Praya Service"
 msgstr ""
 
-#: praya-preferences.py:719
+#: praya-preferences.py:737
 msgid "Status"
 msgstr ""
 
-#: praya-preferences.py:720 praya-preferences.py:1139
+#: praya-preferences.py:738 praya-preferences.py:1165
 msgid "Checking..."
 msgstr ""
 
-#: praya-preferences.py:734
+#: praya-preferences.py:752
 msgid "Posture Monitoring"
 msgstr ""
 
-#: praya-preferences.py:735 praya-preferences.py:775
+#: praya-preferences.py:753 praya-preferences.py:793
 msgid "(Experimental)"
 msgstr ""
 
-#: praya-preferences.py:738 praya-preferences.py:778
+#: praya-preferences.py:756 praya-preferences.py:796
 msgid "Enable"
 msgstr ""
 
-#: praya-preferences.py:744
+#: praya-preferences.py:762
 msgid "Calibration"
 msgstr ""
 
-#: praya-preferences.py:752
+#: praya-preferences.py:770
 msgid "Current"
 msgstr ""
 
-#: praya-preferences.py:753
+#: praya-preferences.py:771
 msgid "Waiting for data..."
 msgstr ""
 
-#: praya-preferences.py:759
+#: praya-preferences.py:777
 msgid "Level"
 msgstr ""
 
-#: praya-preferences.py:784
+#: praya-preferences.py:802
 msgid "Provider"
 msgstr ""
 
-#: praya-preferences.py:797
+#: praya-preferences.py:815
 msgid "Base URL"
 msgstr ""
 
-#: praya-preferences.py:800
+#: praya-preferences.py:818
 msgid "For example http://localhost:8080/v1 or https://api.example.com/v1"
 msgstr ""
 
-#: praya-preferences.py:805 praya-preferences.py:811
+#: praya-preferences.py:823 praya-preferences.py:829
 msgid "Model"
 msgstr ""
 
-#: praya-preferences.py:816 praya-preferences.py:1113
+#: praya-preferences.py:834 praya-preferences.py:1139
 msgid "API Key"
 msgstr ""
 
-#: praya-preferences.py:823
+#: praya-preferences.py:841
 msgid "Unencrypted connection"
 msgstr ""
 
-#: praya-preferences.py:824
+#: praya-preferences.py:842
 msgid ""
 "The API key and messages are sent without encryption. Use https:// unless "
 "the server is on this computer."
 msgstr ""
 
-#: praya-preferences.py:844
+#: praya-preferences.py:862
 msgid "About Praya"
 msgstr ""
 
-#: praya-preferences.py:851
+#: praya-preferences.py:869
 msgid "Version"
 msgstr ""
 
-#: praya-preferences.py:859
+#: praya-preferences.py:877
 msgid "Author"
 msgstr ""
 
-#: praya-preferences.py:866
+#: praya-preferences.py:884
 msgid "Source Code"
 msgstr ""
 
-#: praya-preferences.py:876
+#: praya-preferences.py:894
 msgid "License"
 msgstr ""
 
-#: praya-preferences.py:885
+#: praya-preferences.py:903
 msgid "Contributors"
 msgstr ""
 
-#: praya-preferences.py:1113
+#: praya-preferences.py:1139
 msgid "API Key (optional)"
 msgstr ""
 
-#: praya-preferences.py:1147
+#: praya-preferences.py:1173
 msgid "Running"
 msgstr ""
 
-#: praya-preferences.py:1150
+#: praya-preferences.py:1176
 msgid "Stopped"
 msgstr ""
 
-#: praya-preferences.py:1153
+#: praya-preferences.py:1179
 msgid "Unknown"
 msgstr ""
 
-#: praya-preferences.py:1156
+#: praya-preferences.py:1182
 msgid "Error checking status"
 msgstr ""
 
-#: praya-preferences.py:1167
+#: praya-preferences.py:1193
 msgid "D-Bus not available"
 msgstr ""
 
-#: praya-preferences.py:1187
+#: praya-preferences.py:1213
 msgid "Service unavailable"
 msgstr ""
