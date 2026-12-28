@@ -31,6 +31,9 @@ import { extensionsToDisable, rivalsOf } from './rivals.js';
 import { PrayaIndicator } from './indicator.js';
 import { PrayaTaskbar } from './taskbar.js';
 import { OverviewPanel } from './overviewPanel.js';
+import { WorkspaceGlance } from './workspaceGlance.js';
+import { MonitorWorkspaces } from './monitorWorkspaces.js';
+import { hiddenWindows } from './monitorRows.js';
 import { findNotch } from './notchMonitor.js';
 import { panelHeightCss, withPanelStyle } from './panelHeight.js';
 import { repairLeftoverPortal } from './sessionRepair.js';
@@ -83,6 +86,8 @@ export default class PrayaExtension extends Extension {
 
         // Show the menu panel as part of GNOME's overview
         this._overviewPanel = new OverviewPanel(this._indicator);
+        this._applyWorkspaceGlance();
+        this._applyMonitorWorkspaces();
 
         // Apply panel position (top or bottom)
         this._applyPanelPosition(this._servicesConfig.panelPosition || 'top');
@@ -287,6 +292,8 @@ export default class PrayaExtension extends Extension {
             panelHeight: 100,
             taskbarAvoidNotch: false,
             appIndicators: true,
+            workspacePreviews: true,
+            monitorWorkspaces: true,
             searchEngine: 'google',
             searchEngineCustomUrl: '',
             startButton: {
@@ -427,6 +434,14 @@ export default class PrayaExtension extends Extension {
         // Apply app indicators change
         if (oldConfig.appIndicators !== newConfig.appIndicators)
             this._applyAppIndicators();
+
+        // Apply workspace previews change
+        if (oldConfig.workspacePreviews !== newConfig.workspacePreviews)
+            this._applyWorkspaceGlance();
+
+        // Apply workspaces per monitor change
+        if (oldConfig.monitorWorkspaces !== newConfig.monitorWorkspaces)
+            this._applyMonitorWorkspaces();
 
         // Low-spec mode forces full opacity; restore the saved value when off.
         if (oldConfig.lowspecEnabled !== newConfig.lowspecEnabled) {
@@ -746,6 +761,20 @@ export default class PrayaExtension extends Extension {
         this._applyPanelOpacity();
         this._applyPanelPosition(this._panelPosition || 'top');
         this._updateAllWindowsIconGeometry();
+    }
+
+    // Previews of the workspaces while switching between them
+    _applyWorkspaceGlance() {
+        this._workspaceGlance?.destroy();
+        this._workspaceGlance = this._servicesConfig?.workspacePreviews !== false
+            ? new WorkspaceGlance() : null;
+    }
+
+    // A row of workspaces for each monitor
+    _applyMonitorWorkspaces() {
+        this._monitorWorkspaces?.destroy(true);
+        this._monitorWorkspaces = this._servicesConfig?.monitorWorkspaces !== false
+            ? new MonitorWorkspaces(() => this._workspaceGlance) : null;
     }
 
     // Show or hide the app indicators (see appindicator/). The code is loaded
@@ -2422,6 +2451,7 @@ export default class PrayaExtension extends Extension {
             .filter(w => {
                 return w.get_workspace() === workspace &&
                        !w.is_skip_taskbar() &&
+                       !hiddenWindows.has(w) &&
                        w.get_window_type() === Meta.WindowType.NORMAL;
             });
 
@@ -2601,6 +2631,10 @@ export default class PrayaExtension extends Extension {
         // Give GNOME its own overview back while the indicator still exists
         this._overviewPanel?.destroy();
         this._overviewPanel = null;
+        this._monitorWorkspaces?.destroy();
+        this._monitorWorkspaces = null;
+        this._workspaceGlance?.destroy();
+        this._workspaceGlance = null;
 
         // Drop any modal grab first: leaking one leaves the session with a
         // dead keyboard.

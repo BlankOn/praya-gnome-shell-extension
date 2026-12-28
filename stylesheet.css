@@ -603,3 +603,15 @@
     color: #ffffff;
 }
 
+
+/* Previews of the workspaces while switching between them */
+.praya-workspace-glance {
+    background-color: rgba(30, 30, 34, 0.9);
+    border-radius: 16px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.praya-workspace-glance-marker {
+    border: 3px solid -st-accent-color;
+    border-radius: 8px;
+}

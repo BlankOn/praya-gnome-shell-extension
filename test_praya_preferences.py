@@ -100,6 +100,20 @@ class AppIndicatorsTest(unittest.TestCase):
             self.assertIn('appIndicators: true,', f.read())
 
 
+class WorkspacePreviewsTest(unittest.TestCase):
+    def test_on_by_default_on_both_sides(self):
+        self.assertIs(prefs.DEFAULT_SERVICES_CONFIG['workspacePreviews'], True)
+        with open(os.path.join(_HERE, 'extension.js')) as f:
+            self.assertIn('workspacePreviews: true,', f.read())
+
+
+class MonitorWorkspacesTest(unittest.TestCase):
+    def test_on_by_default_on_both_sides(self):
+        self.assertIs(prefs.DEFAULT_SERVICES_CONFIG['monitorWorkspaces'], True)
+        with open(os.path.join(_HERE, 'extension.js')) as f:
+            self.assertIn('monitorWorkspaces: true,', f.read())
+
+
 class ContributorsTest(unittest.TestCase):
     def test_contributors_are_well_formed(self):
         self.assertGreater(len(prefs.CONTRIBUTORS), 0)

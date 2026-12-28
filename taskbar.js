@@ -17,6 +17,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import { connectClickHandler, enableTouchScroll } from './touch-helper.js';
+import { hiddenWindows } from './monitorRows.js';
 import { fitAroundNotch, mirrorNotch, placeAtNotch, splitAtNotch } from './notch.js';
 import { _ } from './translations.js';
 
@@ -683,6 +684,7 @@ class PrayaTaskbar extends St.BoxLayout {
             .filter(w => {
                 return w.get_workspace() === workspace &&
                        !w.is_skip_taskbar() &&
+                       !hiddenWindows.has(w) &&
                        w.get_window_type() === Meta.WindowType.NORMAL;
             });
 
@@ -764,6 +766,7 @@ class PrayaTaskbar extends St.BoxLayout {
             .filter(w => {
                 return w.get_workspace() === workspace &&
                        !w.is_skip_taskbar() &&
+                       !hiddenWindows.has(w) &&
                        w.get_window_type() === Meta.WindowType.NORMAL;
             });
         windows.sort((a, b) => a.get_stable_sequence() - b.get_stable_sequence());
