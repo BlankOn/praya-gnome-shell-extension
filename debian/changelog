@@ -1,4 +1,4 @@
-praya-gnome-shell-extension (0.1.55-1) sinambung; urgency=medium
+praya-gnome-shell-extension (0.1.56-1) sinambung; urgency=medium
 
   * Fix the Praya panel missing from the overview on GNOME 50, and the start
     button not reacting to clicks after the overview closed.
