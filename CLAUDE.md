@@ -1,5 +1,7 @@
 # Praya GNOME Shell Extension
 
+@AGENTS.md
+
 ## Version Bumping
 
 When bumping the version, update **all three** places:
