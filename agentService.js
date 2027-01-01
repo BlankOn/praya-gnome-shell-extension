@@ -14,7 +14,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import { updateAgent, markSeen, processStart, findAgentWindow } from './agentList.js';
+import { updateAgent, markSeen, dismiss, processStart, findAgentWindow } from './agentList.js';
 
 const BUS_NAME = 'id.blankonlinux.Praya.Agents';
 const OBJECT_PATH = '/id/blankonlinux/Praya/Agents';
@@ -118,6 +118,12 @@ export class AgentService {
             return GLib.SOURCE_CONTINUE;
         this._aliveId = 0;
         return GLib.SOURCE_REMOVE;
+    }
+
+    /** Take @agent, which has ended, off the list. */
+    dismiss(agent) {
+        if (dismiss(agent))
+            this.onChanged?.();
     }
 
     /**

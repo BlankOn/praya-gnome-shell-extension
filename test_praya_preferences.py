@@ -100,6 +100,13 @@ class AppIndicatorsTest(unittest.TestCase):
             self.assertIn('appIndicators: true,', f.read())
 
 
+class ShowDesktopButtonTest(unittest.TestCase):
+    def test_on_by_default_on_both_sides(self):
+        self.assertIs(prefs.DEFAULT_SERVICES_CONFIG['showDesktopButton'], True)
+        with open(os.path.join(_HERE, 'extension.js')) as f:
+            self.assertIn('showDesktopButton: true,', f.read())
+
+
 class WorkspacePreviewsTest(unittest.TestCase):
     def test_on_by_default_on_both_sides(self):
         self.assertIs(prefs.DEFAULT_SERVICES_CONFIG['workspacePreviews'], True)

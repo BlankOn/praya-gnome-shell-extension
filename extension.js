@@ -213,6 +213,7 @@ export default class PrayaExtension extends Extension {
             });
         });
         Main.panel._rightBox.add_child(this._showDesktopHoverArea);
+        this._applyShowDesktopButton();
         GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._setShowDesktopWallpaper();
             return GLib.SOURCE_REMOVE;
@@ -303,6 +304,7 @@ export default class PrayaExtension extends Extension {
             panelHeight: 100,
             taskbarAvoidNotch: false,
             appIndicators: true,
+            showDesktopButton: true,
             workspacePreviews: true,
             monitorWorkspaces: true,
             searchEngine: 'google',
@@ -445,6 +447,10 @@ export default class PrayaExtension extends Extension {
         // Apply app indicators change
         if (oldConfig.appIndicators !== newConfig.appIndicators)
             this._applyAppIndicators();
+
+        // Apply show desktop button change
+        if (oldConfig.showDesktopButton !== newConfig.showDesktopButton)
+            this._applyShowDesktopButton();
 
         // Apply workspace previews change
         if (oldConfig.workspacePreviews !== newConfig.workspacePreviews)
@@ -772,6 +778,14 @@ export default class PrayaExtension extends Extension {
         this._applyPanelOpacity();
         this._applyPanelPosition(this._panelPosition || 'top');
         this._updateAllWindowsIconGeometry();
+    }
+
+    // Show or hide the show desktop button at the far right
+    _applyShowDesktopButton() {
+        if (!this._showDesktopHoverArea)
+            return;
+        this._showDesktopHoverArea.visible = this._servicesConfig?.showDesktopButton !== false;
+        this._taskbar?.updateMaxWidth();
     }
 
     // Previews of the workspaces while switching between them
@@ -2104,6 +2118,10 @@ export default class PrayaExtension extends Extension {
                 rightBox.add_child(dateMenu.container);
         }
 
+        // GNOME's padding adds up where its buttons meet (see stylesheet.css)
+        dateMenu.add_style_class_name('praya-tight');
+        Main.panel.statusArea.quickSettings?.add_style_class_name('praya-tight');
+
         // Remove center box from panel so left box can expand freely
         let panelBox = centerBox.get_parent();
         if (panelBox && panelBox.contains(centerBox)) {
@@ -2308,6 +2326,8 @@ export default class PrayaExtension extends Extension {
             return;
 
         this._cancelDateMenuClose();
+        dateMenu.remove_style_class_name('praya-tight');
+        Main.panel.statusArea.quickSettings?.remove_style_class_name('praya-tight');
 
         let centerBox = Main.panel._centerBox;
         let rightBox = Main.panel._rightBox;

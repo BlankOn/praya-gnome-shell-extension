@@ -1,8 +1,9 @@
 /* agentPill.js
  *
  * The pill in the panel that shows the coding agent that needs the user
- * most, and the list of all of them. Clicking an agent opens the app it runs
- * in; questions are answered there, never in the panel.
+ * most, or each in turn when none does, and the list of all of them
+ * (agentExpansion.js). Clicking an agent opens the app it runs in; questions
+ * are answered there, never in the panel.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -16,13 +17,32 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import { _ } from './translations.js';
-import { ASK, ERROR, DONE, RUNNING, visibleAgents, isAmbiguous } from './agentList.js';
+import { AgentExpansion } from './agentExpansion.js';
+import { Marquee } from './marquee.js';
+import {
+    ASK, ERROR, DONE, RUNNING, visibleAgents, pillAgents, nextAgent, hasEnded,
+    isAmbiguous,
+} from './agentList.js';
 
 const ICON_SIZE = 16;
 const SPIN_MS = 1600;
 // The list shows running times in minutes
 const REFRESH_SECONDS = 20;
+// How long the pill shows each agent when there are more
+const ROTATE_MS = 5000;
+const ROTATE_MAX_MS = 20000;
+// Longer texts scroll
+const MAX_CHARS = 30;
+// One for each agent; +N stands for the rest
+const MAX_ICONS = 8;
+// Not when the pointer only passes by
+const HOVER_OPEN_MS = 150;
+const HOVER_CLOSE_MS = 300;
+// The pointer is still there when the list was closed on purpose
+const HOVER_AGAIN_MS = 400;
+const FADE_MS = 150;
 
+// Empty when there is nothing to say but that it runs: the icon shows that
 function activityText(agent) {
     const texts = {
         edit: [_('editing %s'), _('editing files')],
@@ -32,7 +52,7 @@ function activityText(agent) {
         web: [_('browsing %s'), _('browsing the web')],
         delegate: [_('delegating: %s'), _('delegating')],
     };
-    const [withDetail, without] = texts[agent.activity] ?? ['%s', _('working')];
+    const [withDetail, without] = texts[agent.activity] ?? ['%s', ''];
     return agent.detail ? withDetail.replace('%s', () => agent.detail) : without;
 }
 
@@ -50,7 +70,8 @@ function pillText(agent) {
     } else if (agent.state === DONE) {
         text = _('%s: done');
     } else {
-        return `${agent.name}: ${activityText({ ...agent, detail: agent.activity === 'run' ? '' : agent.detail })}`;
+        const activity = activityText({ ...agent, detail: agent.activity === 'run' ? '' : agent.detail });
+        return activity ? `${agent.name}: ${activity}` : agent.name;
     }
     return text.replace('%s', () => agent.name);
 }
@@ -130,61 +151,65 @@ function agentIcon(iconsDir, name) {
         GLib.build_filenamev([iconsDir, `agent-${name}-symbolic.svg`]));
 }
 
+// Whether a click or touch is on @actor
+function isOver(actor, event) {
+    if (!actor.visible || !event || [Clutter.EventType.KEY_PRESS,
+        Clutter.EventType.KEY_RELEASE].includes(event.type()))
+        return false;
+    const [x, y] = event.get_coords();
+    const [left, top] = actor.get_transformed_position();
+    const [width, height] = actor.get_transformed_size();
+    return x >= left && x < left + width && y >= top && y < top + height;
+}
+
 export const AgentPill = GObject.registerClass(
-class PrayaAgentPill extends St.BoxLayout {
+class PrayaAgentPill extends St.Button {
     /**
      * @param {AgentService} service - the agents to show
      * @param {string} iconsDir - folder with the agent-*.svg icons
      * @param {Function} onResized - called when the pill takes more or less room
      */
     _init(service, iconsDir, onResized) {
+        // As tall as the panel, so that the room around the pill can be
+        // clicked too, up to the edge of the screen. Only the child is drawn.
         super._init({
             style_class: 'praya-agent-pill',
-            y_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.FILL,
+            reactive: true, can_focus: true, track_hover: true,
             visible: false,
         });
         this._service = service;
         this._iconsDir = iconsDir;
         this._onResized = onResized;
 
-        this._main = new St.Button({
-            style_class: 'praya-agent-pill-main',
-            reactive: true, can_focus: true, track_hover: true,
+        const content = new St.BoxLayout({
+            style_class: 'praya-agent-pill-content',
+            y_align: Clutter.ActorAlign.CENTER,
         });
-        const content = new St.BoxLayout({ style_class: 'praya-agent-pill-content' });
         content.add_child(new St.Icon({
             gicon: agentIcon(iconsDir, 'robot'),
             icon_size: ICON_SIZE,
             y_align: Clutter.ActorAlign.CENTER,
         }));
-        this._stateIcon = new StateIcon(iconsDir);
-        content.add_child(this._stateIcon);
-        this._label = new St.Label({
-            style_class: 'praya-agent-pill-label',
+        this._icons = new St.BoxLayout({ style_class: 'praya-agent-pill-icons' });
+        content.add_child(this._icons);
+        this._label = new Marquee({ y_align: Clutter.ActorAlign.CENTER }, MAX_CHARS);
+        content.add_child(this._label);
+        this._more = new St.Label({
+            style_class: 'praya-agent-pill-more',
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this._label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        content.add_child(this._label);
-        this._main.set_child(content);
-        this.add_child(this._main);
+        content.add_child(this._more);
+        this.set_child(content);
 
-        this._more = new St.Button({
-            style_class: 'praya-agent-pill-more',
-            reactive: true, can_focus: true, track_hover: true,
-            accessible_name: _('Show all agents'),
-        });
-        this.add_child(this._more);
+        this.connect('clicked', () => this._onClicked());
 
-        this._main.connect('clicked', () => this._openFirst());
-        this._more.connect('clicked', () => this._toggleList());
-
-        this._menu = new PopupMenu.PopupMenu(this._more, 0.5, St.Side.TOP);
-        this._menu.box.add_style_class_name('praya-agent-list');
-        Main.uiGroup.add_child(this._menu.actor);
-        this._menu.actor.hide();
+        this._menu = new AgentExpansion(this);
         this._menuManager = new PopupMenu.PopupMenuManager(this);
         this._menuManager.addMenu(this._menu);
-        this._menu.connect('open-state-changed', (_menu, open) => this._onMenuToggled(open));
+        this._menu.connect('shown-changed', (_menu, open) => this._onMenuToggled(open));
+        this.connect('notify::hover', () => this._onHover());
+        this._menu.actor.connect('notify::hover', () => this._onHover());
 
         service.onChanged = () => this._update();
         this.connect('destroy', () => this._onDestroy());
@@ -193,14 +218,52 @@ class PrayaAgentPill extends St.BoxLayout {
 
     _onDestroy() {
         this._service.onChanged = null;
+        this._destroyed = true;
         this._stopRefresh();
+        this._stopRotation();
+        this._stopHover();
         this._menu.destroy();
     }
 
-    _openFirst() {
-        const [agent] = visibleAgents(this._service.agents);
-        if (agent)
-            this._open(agent);
+    // Open the list while the pointer is on the pill or the list. Not as a
+    // menu: that would take the keyboard from the app the user is typing in.
+    _onHover() {
+        this._stopHover();
+        const inside = this.hover || this._menu.actor.hover;
+        if (inside === this._menu.isOpen || this._menu.pinned)
+            return;
+        if (inside && (!this.hover || Main.modalCount > 0 ||
+            GLib.get_monotonic_time() / 1000 - this._closedAt < HOVER_AGAIN_MS))
+            return;
+        this._hoverId = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
+            inside ? HOVER_OPEN_MS : HOVER_CLOSE_MS, () => {
+                this._hoverId = 0;
+                if (this._menu.pinned)
+                    return GLib.SOURCE_REMOVE;
+                if (!inside) {
+                    this._menu.close();
+                } else if (Main.modalCount === 0) {
+                    this._fillList(visibleAgents(this._service.agents));
+                    this._menu.peek();
+                }
+                return GLib.SOURCE_REMOVE;
+            });
+    }
+
+    _stopHover() {
+        if (this._hoverId)
+            GLib.source_remove(this._hoverId);
+        this._hoverId = 0;
+    }
+
+    _onClicked() {
+        this._stopHover();
+        const visible = visibleAgents(this._service.agents);
+        // One that has ended can be removed in the list
+        if (visible.length > 1 || visible.some(hasEnded))
+            this._toggleList(visible);
+        else if (visible.length)
+            this._open(visible[0]);
     }
 
     _open(agent) {
@@ -213,9 +276,10 @@ class PrayaAgentPill extends St.BoxLayout {
 
     _update() {
         const visible = visibleAgents(this._service.agents);
-        const [agent] = visible;
-        if (!agent) {
+        const turns = pillAgents(visible);
+        if (!turns.length) {
             this._menu.close();
+            this._stopRotation();
             this._shown = null;
             if (this.visible) {
                 this.hide();
@@ -224,55 +288,131 @@ class PrayaAgentPill extends St.BoxLayout {
             return;
         }
 
-        this._stateIcon.setState(agent.state);
+        const agent = turns.find(a => a.id === this._currentId) ?? turns[0];
+        this._currentId = agent.id;
+        this._updateIcons(visible.filter(a => !a.seen));
         if (agent.state === ASK)
             this.add_style_pseudo_class('ask');
         else
             this.remove_style_pseudo_class('ask');
-        this._setText(agent);
-        this._more.visible = visible.length > 1;
-        this._more.label = `+${visible.length - 1}`;
-        if (visible.length < 2)
-            this._menu.close();
-        else if (this._menu.isOpen)
+        this._setText(agent, turns);
+        if (visible.length > 1)
+            this.accessible_name += ` +${visible.length - 1}`;
+        if (this._menu.isOpen)
             this._fillList(visible);
+
+        // Not started again by each report, or it might never get to the end
+        if (turns.length < 2)
+            this._stopRotation();
+        else if (!this._rotateId)
+            this._startRotation();
 
         this.show();
         this._onResized();
     }
 
-    // The steps of a running agent change every few seconds. Let the label
-    // only grow meanwhile, or the whole panel would keep jumping.
-    _setText(agent) {
-        const text = pillText(agent);
-        const shown = `${agent.id} ${agent.state}`;
-        if (this._shown !== shown) {
-            this._shown = shown;
-            this._label.min_width_set = false;
-            this._label.natural_width_set = false;
-        }
-        const steady = agent.state === RUNNING && this._label.text && this._label.natural_width_set
-            ? this._label.natural_width : 0;
-        this._label.natural_width_set = false;
-        this._label.text = text;
-        if (agent.state === RUNNING && this._label.get_stage()) {
-            const [, natural] = this._label.get_preferred_width(-1);
-            this._label.natural_width = Math.max(steady, natural);
-        }
-        this._main.accessible_name = text;
+    // An icon for each agent, until the user has looked at how it ended.
+    // Those that stay are kept, or their spinning would start over.
+    _updateIcons(agents) {
+        const old = new Map(this._icons.get_children().map(icon => [icon.agentId, icon]));
+        agents.slice(0, MAX_ICONS).forEach((agent, i) => {
+            let icon = old.get(agent.id);
+            old.delete(agent.id);
+            if (icon) {
+                this._icons.set_child_at_index(icon, i);
+            } else {
+                icon = new StateIcon(this._iconsDir);
+                icon.agentId = agent.id;
+                this._icons.insert_child_at_index(icon, i);
+            }
+            icon.setState(agent.state);
+        });
+        for (const icon of old.values())
+            icon.destroy();
+        this._icons.visible = agents.length > 0;
+        this._more.visible = agents.length > MAX_ICONS;
+        this._more.text = `+${agents.length - MAX_ICONS}`;
     }
 
-    _toggleList() {
+    _startRotation(ms = ROTATE_MS, waited = 0) {
+        this._rotateId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+            this._rotateId = 0;
+            // Let a long text come by in full, unless it keeps changing
+            const rest = Math.ceil(this._label.remainingMs);
+            if (rest && waited + ms + rest <= ROTATE_MAX_MS) {
+                this._startRotation(rest, waited + ms);
+                return GLib.SOURCE_REMOVE;
+            }
+            this._startRotation();
+            // The list shows them all already
+            if (!this._menu.isOpen)
+                this._showNext();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _stopRotation() {
+        if (this._rotateId)
+            GLib.source_remove(this._rotateId);
+        this._rotateId = 0;
+    }
+
+    _showNext() {
+        this._label.ease({
+            opacity: 0,
+            duration: FADE_MS,
+            mode: Clutter.AnimationMode.EASE_IN_QUAD,
+            onStopped: () => {
+                if (this._destroyed)
+                    return;
+                const turns = pillAgents(visibleAgents(this._service.agents));
+                this._currentId = nextAgent(turns, this._currentId)?.id;
+                this._update();
+                this._label.ease({
+                    opacity: 255,
+                    duration: FADE_MS,
+                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                });
+            },
+        });
+    }
+
+    // The steps of running agents change every few seconds, and so does the
+    // agent shown. Let the label only grow meanwhile, and make room for all of
+    // them at once, or the whole panel would keep jumping.
+    _setText(agent, turns) {
+        const shown = turns.map(a => `${a.id} ${a.state}`).sort().join('\n');
+        let width = this._shown === shown ? this._label.steadyWidth : 0;
+        this._shown = shown;
+        if (turns.length > 1 || agent.state === RUNNING)
+            width = Math.max(width, ...turns.map(a => this._label.widthOf(pillText(a))));
+        this._label.steadyWidth = width;
+        this._label.text = pillText(agent);
+        this.accessible_name = this._label.text;
+    }
+
+    _toggleList(visible) {
         // Filled before opening: an empty menu does not open
         if (!this._menu.isOpen)
-            this._fillList(visibleAgents(this._service.agents));
-        this._menu.toggle();
+            this._fillList(visible);
+        // A click on what the pointer opened keeps it open
+        if (this._menu.pinned)
+            this._menu.close();
+        else
+            this._menu.open();
     }
 
     _onMenuToggled(open) {
         this._stopRefresh();
-        if (!open)
+        // The pill melts into the expanded bar
+        if (open)
+            this.add_style_pseudo_class('expanded');
+        else
+            this.remove_style_pseudo_class('expanded');
+        if (!open) {
+            this._closedAt = GLib.get_monotonic_time() / 1000;
             return;
+        }
         this._refreshId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, REFRESH_SECONDS, () => {
             this._fillList(visibleAgents(this._service.agents));
             return GLib.SOURCE_CONTINUE;
@@ -303,10 +443,19 @@ class PrayaAgentPill extends St.BoxLayout {
         });
         for (const row of rows.values())
             row.destroy();
+        this._menu.relayout();
+        // Keep Escape and the arrow keys working when the row that had the
+        // focus is gone
+        if (this._menu.pinned && !global.stage.get_key_focus())
+            this._menu.actor.grab_key_focus();
     }
 
     _createRow(id) {
-        const row = new PopupMenu.PopupBaseMenuItem({ style_class: 'praya-agent-row' });
+        const row = new PopupMenu.PopupBaseMenuItem({
+            style_class: 'praya-agent-row',
+            // It would take the keyboard focus; :hover does for the looks
+            hover: false,
+        });
         row.agentId = id;
         row.add_child(new St.Icon({
             gicon: agentIcon(this._iconsDir, 'robot'),
@@ -321,13 +470,13 @@ class PrayaAgentPill extends St.BoxLayout {
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        row.nameLabel = new St.Label({ style_class: 'praya-agent-row-name' });
+        row.nameLabel = new Marquee({ style_class: 'praya-agent-row-name', x_expand: true });
         row.detailLabel = new St.Label({ style_class: 'praya-agent-row-detail' });
-        for (const label of [row.nameLabel, row.detailLabel]) {
-            label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-            texts.add_child(label);
-        }
-        // The question is what the list is opened for: show all of it
+        texts.add_child(row.nameLabel);
+        texts.add_child(row.detailLabel);
+        // The question is what the list is opened for: show all of it. With
+        // an ellipsis it would shrink to one line when the list scrolls.
+        row.detailLabel.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
         row.detailLabel.clutter_text.line_wrap = true;
         row.detailLabel.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
         row.add_child(texts);
@@ -337,6 +486,30 @@ class PrayaAgentPill extends St.BoxLayout {
             y_align: Clutter.ActorAlign.CENTER,
         });
         row.add_child(row.timeLabel);
+
+        row.removeButton = new St.Button({
+            style_class: 'praya-agent-row-remove',
+            child: new St.Icon({ icon_name: 'window-close-symbolic', icon_size: 12 }),
+            can_focus: true, track_hover: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            accessible_name: _('Remove from the list'),
+        });
+        const remove = () => {
+            const agent = this._service.agents.get(id);
+            if (agent)
+                this._service.dismiss(agent);
+        };
+        row.removeButton.connect('clicked', remove);
+        row.add_child(row.removeButton);
+        // The row takes clicks on its buttons too, and would open the window
+        const activate = row.activate;
+        row.activate = event => {
+            if (isOver(row.removeButton, event))
+                remove();
+            else
+                activate.call(row, event);
+        };
+
         row.connect('activate', () => {
             const agent = this._service.agents.get(id);
             if (agent)
@@ -354,6 +527,8 @@ class PrayaAgentPill extends St.BoxLayout {
         row.nameLabel.text = agent.title && isAmbiguous(agent, visible)
             ? `${agent.name} · ${agent.title}` : agent.name;
         row.detailLabel.text = listText(agent);
+        row.detailLabel.visible = row.detailLabel.text !== '';
         row.timeLabel.text = elapsedText(agent);
+        row.removeButton.visible = hasEnded(agent);
     }
 });

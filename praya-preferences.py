@@ -165,6 +165,7 @@ DEFAULT_SERVICES_CONFIG = {
     'panelHeight': PANEL_HEIGHT_MIN,
     'taskbarAvoidNotch': False,
     'appIndicators': True,
+    'showDesktopButton': True,
     'workspacePreviews': True,
     'monitorWorkspaces': True,
     'searchEngine': DEFAULT_SEARCH_ENGINE,
@@ -409,6 +410,14 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._indicators_row.connect('notify::active', self._on_indicators_changed)
         panel_group.add(self._indicators_row)
 
+        self._show_desktop_row = Adw.SwitchRow(
+            title=_('Show the show desktop button'),
+            subtitle=_('The small picture of your wallpaper at the end of the panel. Clicking it hides all windows.'),
+        )
+        self._show_desktop_row.set_active(self._services.get('showDesktopButton', True))
+        self._show_desktop_row.connect('notify::active', self._on_show_desktop_changed)
+        panel_group.add(self._show_desktop_row)
+
         self._previews_row = Adw.SwitchRow(
             title=_('Show workspace previews'),
             subtitle=_('Small previews at the top of the screen while switching workspaces.'),
@@ -516,6 +525,8 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
             row.connect('notify::active', lambda r, _p, k=key: self._on_hover_changed(r, k))
             hover_group.add(row)
             self._hover_rows[key] = row
+        self._hover_rows['showDesktopHoverActivate'].set_sensitive(
+            self._services.get('showDesktopButton', True))
 
         page.add(hover_group)
 
@@ -959,6 +970,11 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
 
     def _on_indicators_changed(self, row, _pspec):
         self._services['appIndicators'] = row.get_active()
+        self._save_services()
+
+    def _on_show_desktop_changed(self, row, _pspec):
+        self._services['showDesktopButton'] = row.get_active()
+        self._hover_rows['showDesktopHoverActivate'].set_sensitive(row.get_active())
         self._save_services()
 
     def _on_previews_changed(self, row, _pspec):

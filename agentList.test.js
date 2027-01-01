@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    updateAgent, visibleAgents, markSeen, isAmbiguous, processStart, findAgentWindow,
+    updateAgent, visibleAgents, pillAgents, nextAgent, markSeen, dismiss,
+    isAmbiguous, processStart, findAgentWindow,
 } from './agentList.js';
 
 test('updateAgent: a session goes from started to done', () => {
@@ -82,7 +83,30 @@ test('markSeen: only what has ended can be seen', () => {
     assert.equal(markSeen({ state: 'running' }), false);
     const agent = { state: 'done' };
     assert.equal(markSeen(agent), true);
-    assert.equal(agent.state, 'idle');
+    assert.equal(agent.state, 'done');
+    assert.equal(markSeen(agent), false);
+});
+
+test('dismiss: what has ended stays until removed, and comes back when it goes on', () => {
+    const agents = new Map();
+    const ids = list => list(visibleAgents(agents)).map(a => a.id);
+    const all = visible => visible;
+    updateAgent(agents, 'a', { state: 'done' }, 1);
+    updateAgent(agents, 'b', { state: 'running' }, 2);
+    assert.equal(dismiss(agents.get('b')), false);
+
+    markSeen(agents.get('a'));
+    assert.deepEqual(ids(all), ['b', 'a']);
+    assert.deepEqual(ids(pillAgents), ['b']);
+    updateAgent(agents, 'b', { state: 'done' }, 3);
+    markSeen(agents.get('b'));
+    assert.deepEqual(ids(pillAgents), ['a']);
+
+    assert.equal(dismiss(agents.get('a')), true);
+    assert.deepEqual(ids(all), ['b']);
+    updateAgent(agents, 'a', { state: 'running', prompt: true }, 4);
+    assert.deepEqual(ids(pillAgents), ['a']);
+    assert.equal(agents.get('a').seen, false);
 });
 
 test('isAmbiguous: same name twice', () => {
@@ -101,4 +125,25 @@ test('findAgentWindow: nearest ancestor, then last used', () => {
     const first = { pid: 5 }, second = { pid: 5 }, far = { pid: 9 };
     assert.equal(findAgentWindow({ pids: [3, 5, 9] }, [far, first, second]), first);
     assert.equal(findAgentWindow({ pids: [3] }, [far]), null);
+});
+
+test('pillAgents: takes turns, unless one waits for the user', () => {
+    const agents = new Map();
+    updateAgent(agents, 'a', { state: 'running' }, 1);
+    updateAgent(agents, 'b', { state: 'running' }, 2);
+    updateAgent(agents, 'c', { state: 'done' }, 3);
+    const ids = () => pillAgents(visibleAgents(agents)).map(a => a.id);
+    assert.deepEqual(ids(), ['c', 'a', 'b']);
+    updateAgent(agents, 'c', { state: 'error' }, 4);
+    assert.deepEqual(ids(), ['c']);
+    updateAgent(agents, 'b', { state: 'ask' }, 5);
+    assert.deepEqual(ids(), ['b']);
+});
+
+test('nextAgent: goes around, and starts over when the last one is gone', () => {
+    const turns = [{ id: 'a' }, { id: 'b' }];
+    assert.equal(nextAgent(turns, 'a').id, 'b');
+    assert.equal(nextAgent(turns, 'b').id, 'a');
+    assert.equal(nextAgent(turns, 'gone').id, 'a');
+    assert.equal(nextAgent([], 'a'), undefined);
 });

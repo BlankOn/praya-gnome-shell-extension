@@ -665,10 +665,6 @@ msgid "delegating"
 msgstr "mendelegasikan"
 
 #: agentPill.js
-msgid "working"
-msgstr "bekerja"
-
-#: agentPill.js
 msgid "%s needs your permission"
 msgstr "%s butuh izin Anda"
 
@@ -716,9 +712,17 @@ msgstr "%d mnt"
 msgid "%d h"
 msgstr "%d jam"
 
+#: praya-preferences.py
+msgid "Show the show desktop button"
+msgstr "Tampilkan tombol tampilkan desktop"
+
+#: praya-preferences.py
+msgid "The small picture of your wallpaper at the end of the panel. Clicking it hides all windows."
+msgstr "Gambar kecil wallpaper Anda di ujung panel. Mengekliknya menyembunyikan semua jendela."
+
 #: agentPill.js
-msgid "Show all agents"
-msgstr "Tampilkan semua agen"
+msgid "Remove from the list"
+msgstr "Hapus dari daftar"
 
 #: agentPill.js
 msgid "Praya could not find the window this agent runs in."

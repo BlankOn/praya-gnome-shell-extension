@@ -10,7 +10,7 @@
  */
 
 // A session that exists but has nothing to show: just started, interrupted
-// by the user, or done and already looked at.
+// by the user, or done and removed from the list.
 export const IDLE = 'idle';
 export const RUNNING = 'running';
 export const ASK = 'ask';
@@ -70,7 +70,7 @@ export function updateAgent(agents, id, props, now) {
 
     const agent = old ?? {
         id, name: '', program: '', title: '', state: IDLE, activity: '',
-        detail: '', part: '', pid: 0, pids: [], time: 0, since: now,
+        detail: '', part: '', pid: 0, pids: [], time: 0, since: now, seen: false,
     };
     agent.time = time || agent.time;
     for (const key of ['name', 'program', 'title']) {
@@ -93,6 +93,7 @@ export function updateAgent(agents, id, props, now) {
         agent.since = agent.state === RUNNING ? agent.started ?? now : now;
         agent.activity = '';
         agent.detail = '';
+        agent.seen = false;
     }
     if (props.activity !== undefined) {
         agent.activity = cleanText(props.activity);
@@ -105,18 +106,58 @@ export function updateAgent(agents, id, props, now) {
     return agent;
 }
 
-/** The agents to show, the one that needs the user most first. */
+/**
+ * The agents to show, the one that needs the user most first, and those that
+ * ended and were looked at already last.
+ */
 export function visibleAgents(agents) {
     return [...agents.values()]
         .filter(agent => agent.state !== IDLE)
         .sort((a, b) =>
+            Number(a.seen) - Number(b.seen) ||
             ORDER.indexOf(a.state) - ORDER.indexOf(b.state) ||
             a.since - b.since);
 }
 
-/** The user has seen how @agent ended: nothing left to show. */
+/**
+ * The agents the pill shows in turn. One that waits for an answer, or that
+ * stopped with an error, is not swapped for the progress of others. Those
+ * the user has looked at already only show when there is nothing else.
+ *
+ * @param {object[]} visible - from visibleAgents()
+ * @returns {object[]}
+ */
+export function pillAgents(visible) {
+    const unseen = visible.filter(agent => !agent.seen);
+    for (const state of [ASK, ERROR]) {
+        const waiting = unseen.filter(agent => agent.state === state);
+        if (waiting.length)
+            return waiting;
+    }
+    return unseen.length ? unseen : visible.slice(0, 1);
+}
+
+/** The one after the agent with @id, or the first. */
+export function nextAgent(turns, id) {
+    return turns[(turns.findIndex(agent => agent.id === id) + 1) % turns.length];
+}
+
+/** Whether @agent is done or stopped with an error. */
+export function hasEnded(agent) {
+    return agent.state === DONE || agent.state === ERROR;
+}
+
+/** The user has seen how @agent ended. It stays in the list until removed. */
 export function markSeen(agent) {
-    if (agent.state !== DONE && agent.state !== ERROR)
+    if (!hasEnded(agent) || agent.seen)
+        return false;
+    agent.seen = true;
+    return true;
+}
+
+/** The user removes @agent from the list. It is back when it goes on. */
+export function dismiss(agent) {
+    if (!hasEnded(agent))
         return false;
     agent.state = IDLE;
     return true;

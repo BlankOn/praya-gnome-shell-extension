@@ -252,6 +252,23 @@
     color: #cccccc;
 }
 
+/* Quick settings and the date next to each other: GNOME gives each of them
+   room on both sides, and the date twice, which leaves wide gaps */
+#panel .panel-button.praya-tight {
+    -natural-hpadding: 4px;
+    -minimum-hpadding: 4px;
+}
+
+#panel .panel-button.praya-tight.clock-display {
+    -natural-hpadding: 0;
+    -minimum-hpadding: 0;
+}
+
+#panel .panel-button.praya-tight.clock-display .clock {
+    padding-left: 6px;
+    padding-right: 6px;
+}
+
 /* Taskbar */
 /* Show Desktop - outer hover area */
 .praya-show-desktop-hover-area {
@@ -612,42 +629,52 @@
 
 /* Coding agents: the pill in the panel and its list (agentPill.js) */
 .praya-agent-pill {
-    background-color: rgba(255, 255, 255, 0.15);
-    border-radius: 14px;
-    margin: 0 6px;
+    padding: 0 6px;
+    background-color: transparent;
     color: #ffffff;
 }
 
-.praya-agent-pill:ask {
-    background-color: #633806;
-    color: #faeeda;
-}
-
-.praya-agent-pill-main,
-.praya-agent-pill-more {
+.praya-agent-pill-content {
+    spacing: 6px;
     min-height: 24px;
     padding: 0 10px;
     border-radius: 14px;
-    background-color: transparent;
-    color: inherit;
+    background-color: rgba(255, 255, 255, 0.15);
     font-size: 0.9em;
     font-weight: normal;
     transition: background-color 150ms;
 }
 
-.praya-agent-pill-main:hover,
-.praya-agent-pill-more:hover,
-.praya-agent-pill-main:focus,
-.praya-agent-pill-more:focus {
-    background-color: rgba(255, 255, 255, 0.15);
+.praya-agent-pill:hover .praya-agent-pill-content,
+.praya-agent-pill:focus .praya-agent-pill-content {
+    background-color: rgba(255, 255, 255, 0.28);
 }
 
-.praya-agent-pill-content {
-    spacing: 6px;
+.praya-agent-pill:ask {
+    color: #faeeda;
 }
 
-.praya-agent-pill-label {
-    max-width: 260px;
+.praya-agent-pill:ask .praya-agent-pill-content {
+    background-color: #633806;
+}
+
+.praya-agent-pill:ask:hover .praya-agent-pill-content,
+.praya-agent-pill:ask:focus .praya-agent-pill-content {
+    background-color: #854f0b;
+}
+
+.praya-agent-pill:expanded .praya-agent-pill-content,
+.praya-agent-pill:expanded:hover .praya-agent-pill-content,
+.praya-agent-pill:expanded:focus .praya-agent-pill-content {
+    background-color: transparent;
+}
+
+.praya-agent-pill-icons {
+    spacing: 4px;
+}
+
+.praya-agent-pill-more {
+    padding-left: 2px;
 }
 
 .praya-agent-icon-running {
@@ -662,12 +689,27 @@
     color: #f09595;
 }
 
+/* The top bar expanded into the list (agentExpansion.js draws the shape) */
+.praya-agent-expansion {
+    color: #ffffff;
+}
+
 .praya-agent-list {
-    width: 420px;
+    padding: 8px 10px 12px 10px;
+    spacing: 2px;
 }
 
 .praya-agent-row {
     spacing: 10px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    color: #ffffff;
+}
+
+.praya-agent-row:hover,
+.praya-agent-row:focus {
+    background-color: rgba(255, 255, 255, 0.15);
+    color: #ffffff;
 }
 
 .praya-agent-row-ask {
@@ -679,6 +721,18 @@
 .praya-agent-row-ask:focus {
     background-color: #854f0b;
     color: #faeeda;
+}
+
+.praya-agent-row-remove {
+    padding: 6px;
+    border-radius: 99px;
+    background-color: transparent;
+    color: #ffffff;
+}
+
+.praya-agent-row-remove:hover,
+.praya-agent-row-remove:focus {
+    background-color: rgba(255, 255, 255, 0.25);
 }
 
 .praya-agent-row-detail {
