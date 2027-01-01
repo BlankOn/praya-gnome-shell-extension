@@ -1,7 +1,7 @@
 /* notchShape.js
  *
  * The looks of the top bar growing into something: one shape with the panel,
- * in its colour, like the notch of a MacBook. Used for the list of coding
+ * in its colour, like the notch of a MacBook. Used for the list of AI
  * agents (agentExpansion.js) and GNOME's own menus (barMenu.js).
  *
  * SPDX-License-Identifier: GPL-2.0-or-later

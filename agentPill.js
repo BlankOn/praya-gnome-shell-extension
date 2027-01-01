@@ -211,6 +211,9 @@ class PrayaAgentPill extends St.Button {
         content.add_child(this._more);
         this.set_child(content);
 
+        // Open when pressed, as the other buttons in the panel do, not when let
+        // go. The gesture is St.Button's own, so only look for it.
+        this.get_action('StButton click gesture')?.set_recognize_on_press?.(true);
         this.connect('clicked', () => this._onClicked());
 
         this._menu = new AgentExpansion(this);
