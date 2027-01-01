@@ -19,6 +19,9 @@ import { ControlsState } from 'resource:///org/gnome/shell/ui/overviewControls.j
 
 import { clampProgress, workspacesBox } from './overviewLayout.js';
 
+// As long as GNOME takes to scroll to another workspace
+const WORKSPACE_SCROLL_MS = 250;
+
 export class OverviewPanel {
     constructor(indicator) {
         this._indicator = indicator;
@@ -32,6 +35,7 @@ export class OverviewPanel {
 
         this._injections = new InjectionManager();
         this._overrideControls();
+        this._keepSwipedWorkspace();
 
         // Connected after GNOME's own handlers, so these run last.
         this._adjustmentId = this._adjustment.connect('notify::value',
@@ -54,6 +58,7 @@ export class OverviewPanel {
         for (let id of this._overviewIds)
             Main.overview.disconnect(id);
         this._adjustment.disconnect(this._adjustmentId);
+        Main.wm._workspaceAnimation._swipeTracker.disconnect(this._swipeId);
         this._end();
         this._injections.clear();
         this._indicator = null;
@@ -112,6 +117,57 @@ export class OverviewPanel {
                     return;
                 }
                 original.call(this);
+            });
+    }
+
+    // GNOME switches to the workspace that was swiped to when the slide stops.
+    // Opening the overview before that drops the switch, but leaves the
+    // overview scrolled to where the slide was: past the workspaces it shows,
+    // so there is nothing in the middle. Switch before that happens.
+    _keepSwipedWorkspace() {
+        let self = this;
+        let animation = Main.wm._workspaceAnimation;
+        let manager = global.workspace_manager;
+        // The switch that is on its way, and where it goes
+        let swipe = null;
+
+        // Connected after GNOME's own handler, so this runs last
+        this._swipeId = animation._swipeTracker.connect('end',
+            (_tracker, _duration, endProgress) => {
+                let switchData = animation._switchData;
+                let group = switchData?.baseMonitorGroup;
+                swipe = group ? {
+                    switchData,
+                    from: manager.get_active_workspace(),
+                    to: group.findClosestWorkspace(endProgress),
+                } : null;
+            });
+
+        this._injections.overrideMethod(animation, '_finishWorkspaceSwitch',
+            original => function (switchData) {
+                original.call(this, switchData);
+                if (swipe?.switchData !== switchData)
+                    return;
+                let { from, to } = swipe;
+                swipe = null;
+                // The usual end, or another switch came in between
+                if (!Main.overview.visible || !from.active)
+                    return;
+                try {
+                    if (!to.active && to.index() >= 0)
+                        to.activate(global.get_current_time());
+                    self._scrollToActiveWorkspace();
+                } catch (e) {
+                    logError(e, 'Praya: could not finish the workspace switch');
+                }
+            });
+    }
+
+    _scrollToActiveWorkspace() {
+        this._controls._workspacesDisplay._scrollAdjustment.ease(
+            global.workspace_manager.get_active_workspace_index(), {
+                duration: WORKSPACE_SCROLL_MS,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
             });
     }
 

@@ -50,7 +50,9 @@ const ARROW_SCROLL_DURATION = 200;
 
 export const PrayaTaskbar = GObject.registerClass(
 class PrayaTaskbar extends St.BoxLayout {
-    _init() {
+    // With @original, this is a copy of that taskbar for the windows of
+    // @workspace. It is only to look at, and does not follow any changes.
+    _init({ original = null, workspace = null } = {}) {
         super._init({
             style_class: 'praya-taskbar',
             reactive: true,
@@ -58,10 +60,17 @@ class PrayaTaskbar extends St.BoxLayout {
             x_expand: false,
         });
 
+        this._original = original;
+        this._workspace = workspace;
+        // How far the row of each workspace was scrolled
+        this._scrolls = original?._scrolls ?? new WeakMap();
+        this._focusedButton = null;
+        this._settling = false;
+
         // With a notch in the display, the buttons are still one row that
         // scrolls, but the part of it past the notch is moved over it.
-        this._notch = null;
-        this._notchStart = null;
+        this._notch = original?._notch ?? null;
+        this._notchStart = original?._notchStart ?? null;
         this._notchLaterId = 0;
         // The start button before the taskbar can change its width
         this.connect('notify::allocation', () => this._queueNotchUpdate());
@@ -121,7 +130,7 @@ class PrayaTaskbar extends St.BoxLayout {
 
         this._windowTracker = Shell.WindowTracker.get_default();
         this._appSystem = Shell.AppSystem.get_default();
-        this._hoverActivate = this._loadHoverActivate();
+        this._hoverActivate = !original && this._loadHoverActivate();
 
         // Track window signals
         this._windowSignals = [];
@@ -138,6 +147,12 @@ class PrayaTaskbar extends St.BoxLayout {
         this._menuManager = new PopupMenu.PopupMenuManager(this);
         this._contextMenu = null;
         this._updatePending = false;
+
+        if (original) {
+            this._maxWidth = original._maxWidth;
+            this.style = original.style;
+            return;
+        }
 
         // Connect to window events
         this._windowAddedId = global.display.connect('window-created', () => {
@@ -249,7 +264,7 @@ class PrayaTaskbar extends St.BoxLayout {
     // An arrow is shown only while there is hidden content on that side
     _updateArrows() {
         let adjustment = this._getHAdjustment();
-        if (!adjustment) {
+        if (!adjustment || this._settling) {
             return;
         }
 
@@ -296,7 +311,7 @@ class PrayaTaskbar extends St.BoxLayout {
     // that the buttons scroll instead of overlapping them
     _updateMaxWidth() {
         let panel = Main.panel;
-        if (!panel) {
+        if (!panel || this._original) {
             return;
         }
 
@@ -498,7 +513,8 @@ class PrayaTaskbar extends St.BoxLayout {
     // move it, so keep the last known value: treating the notch as absent
     // would draw one frame with the buttons across it.
     _getNotchStart(monitor, theme, rtl) {
-        if (this.has_allocation()) {
+        // A copy may be somewhere else, but is made for the same place
+        if (!this._original && this.has_allocation()) {
             let [x] = this.get_transformed_position();
             x -= monitor.x;
             this._notchStart = rtl
@@ -539,28 +555,95 @@ class PrayaTaskbar extends St.BoxLayout {
         this._scrollLaterId = laters.add(Meta.LaterType.BEFORE_REDRAW, () => {
             this._scrollLaterId = 0;
 
-            let adjustment = this._getHAdjustment();
-            if (buttonDisposed || !adjustment || adjustment.page_size <= 0) {
-                return GLib.SOURCE_REMOVE;
+            if (!buttonDisposed) {
+                this._revealButton(button);
             }
-
-            let box = button.get_allocation_box();
-            let max = Math.max(0, adjustment.upper - adjustment.page_size);
-            let { x1, x2 } = box;
-            if (this._box.get_text_direction() === Clutter.TextDirection.RTL) {
-                [x1, x2] = [adjustment.upper - x2, adjustment.upper - x1];
-            }
-            // The notch hides a part of the row
-            let hidden = this._notchGap.visible ? this._notchGap.width : 0;
-            let page = Math.max(0, adjustment.page_size - hidden);
-            if (x1 < adjustment.value) {
-                adjustment.value = Math.max(0, x1);
-            } else if (x2 > adjustment.value + page) {
-                adjustment.value = Math.min(max, x2 - page);
-            }
-            this._updateNotch();
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    _revealButton(button) {
+        let adjustment = this._getHAdjustment();
+        if (!adjustment || adjustment.page_size <= 0) {
+            return;
+        }
+
+        let box = button.get_allocation_box();
+        let max = Math.max(0, adjustment.upper - adjustment.page_size);
+        let { x1, x2 } = box;
+        if (this._box.get_text_direction() === Clutter.TextDirection.RTL) {
+            [x1, x2] = [adjustment.upper - x2, adjustment.upper - x1];
+        }
+        // The notch hides a part of the row
+        let hidden = this._notchGap.visible ? this._notchGap.width : 0;
+        let page = Math.max(0, adjustment.page_size - hidden);
+        if (x1 < adjustment.value) {
+            adjustment.value = Math.max(0, x1);
+        } else if (x2 > adjustment.value + page) {
+            adjustment.value = Math.min(max, x2 - page);
+        }
+        this._updateNotch();
+    }
+
+    // The room there is for the taskbar in the panel
+    get maxWidth() {
+        return this._maxWidth;
+    }
+
+    // A copy with the windows of @workspace, for TaskbarSlide. It has its
+    // buttons after settle(), which it needs to be on the stage for.
+    createRow(workspace) {
+        return new PrayaTaskbar({ original: this, workspace });
+    }
+
+    prepareSlide() {
+        this._hideTooltip();
+        this._rememberScroll();
+    }
+
+    _rememberScroll() {
+        let adjustment = this._getHAdjustment();
+        if (this._workspace && adjustment) {
+            // The arrow takes room from the row, so that it is scrolled enough
+            // to need the arrow only while that is there
+            this._scrolls.set(this._workspace, {
+                value: adjustment.value,
+                arrow: this._leftArrow.visible,
+            });
+        }
+    }
+
+    // Lay the buttons out and scroll to where this workspace was left, now
+    // instead of in the next frames. A copy and the taskbar itself end up the
+    // same, so that one can take the place of the other.
+    settle() {
+        let adjustment = this._getHAdjustment();
+        if (!this._workspace || !adjustment || !this.get_stage()) {
+            return;
+        }
+        if (this._original) {
+            this._updateTaskbar();
+        }
+        let { value, arrow } = this._scrolls.get(this._workspace) ?? { value: 0, arrow: false };
+        // Asking for an allocation makes it up to date
+        let layout = () => this._scrollView.get_allocation_box();
+
+        // The arrow would go away again before the row has been scrolled
+        this._settling = true;
+        this._leftArrow.visible = arrow;
+        layout();
+        adjustment.value = value;
+        this._settling = false;
+
+        // The arrows take room when they appear, and depend on the scrolling
+        this._updateArrows();
+        layout();
+        if (this._focusedButton) {
+            this._revealButton(this._focusedButton);
+            this._updateArrows();
+            layout();
+        }
+        this._updateNotch();
     }
 
     _removeScrollLater() {
@@ -674,24 +757,24 @@ class PrayaTaskbar extends St.BoxLayout {
             this._hideTooltip();
 
         // Remove all existing children
+        this._focusedButton = null;
         this._setSplitButton(null);
         this._getButtons().forEach(button => button.destroy());
 
-        // Get all windows on current workspace
-        let workspace = global.workspace_manager.get_active_workspace();
-        let windows = global.get_window_actors()
-            .map(a => a.meta_window)
-            .filter(w => {
-                return w.get_workspace() === workspace &&
-                       !w.is_skip_taskbar() &&
-                       !hiddenWindows.has(w) &&
-                       w.get_window_type() === Meta.WindowType.NORMAL;
-            });
+        let switched = false;
+        if (!this._original) {
+            let workspace = global.workspace_manager.get_active_workspace();
+            if (workspace !== this._workspace) {
+                this._rememberScroll();
+                this._workspace = workspace;
+                switched = true;
+            }
+        }
 
-        // Sort by user_time (most recently used first) or stable order
-        windows.sort((a, b) => a.get_stable_sequence() - b.get_stable_sequence());
+        let windows = this._getWindowsOn(this._workspace);
 
-        let focusedWindow = global.display.focus_window;
+        let focusedWindow = this._original
+            ? this._getWindowToFocus(this._workspace) : global.display.focus_window;
 
         let focusedButton = null;
 
@@ -715,7 +798,7 @@ class PrayaTaskbar extends St.BoxLayout {
             }
 
             // Connect to title changes
-            for (let window of group.windows) {
+            for (let window of this._original ? [] : group.windows) {
                 let titleId = window.connect('notify::title', () => {
                     this._updateTaskbar();
                 });
@@ -727,7 +810,11 @@ class PrayaTaskbar extends St.BoxLayout {
         this._updateNotch();
         this._updateArrows();
 
-        if (focusedButton) {
+        this._focusedButton = focusedButton;
+        if (switched) {
+            this.settle();
+        }
+        if (focusedButton && !this._original) {
             this._scrollToButton(focusedButton);
         }
     }
@@ -757,19 +844,30 @@ class PrayaTaskbar extends St.BoxLayout {
         return [...groups.values()];
     }
 
-    // Windows in taskbar order: grouped by application, so that the order
-    // matches the buttons shown in the panel
-    getWindows() {
-        let workspace = global.workspace_manager.get_active_workspace();
-        let windows = global.get_window_actors()
+    _getWindowsOn(workspace) {
+        return global.get_window_actors()
             .map(a => a.meta_window)
             .filter(w => {
-                return w.get_workspace() === workspace &&
+                return w.located_on_workspace(workspace) &&
                        !w.is_skip_taskbar() &&
                        !hiddenWindows.has(w) &&
                        w.get_window_type() === Meta.WindowType.NORMAL;
-            });
-        windows.sort((a, b) => a.get_stable_sequence() - b.get_stable_sequence());
+            })
+            .sort((a, b) => a.get_stable_sequence() - b.get_stable_sequence());
+    }
+
+    // The window that has the focus when @workspace is the current one: the
+    // last used one
+    _getWindowToFocus(workspace) {
+        return global.display.get_tab_list(Meta.TabList.NORMAL, workspace)
+            .find(w => !w.minimized && !hiddenWindows.has(w)) ?? null;
+    }
+
+    // Windows in taskbar order: grouped by application, so that the order
+    // matches the buttons shown in the panel
+    getWindows() {
+        let windows = this._getWindowsOn(
+            global.workspace_manager.get_active_workspace());
 
         let ordered = [];
         for (let group of this._groupWindows(windows)) {

@@ -980,7 +980,11 @@ export class MonitorWorkspaces {
                     self._makeRealDraggable(thumbnail);
             });
 
-        Main.overview.connectObject('scroll-event', (_overview, event) =>
+        Main.overview.connectObject('showing', () => {
+            // The overview shows where a swipe goes, not where it is
+            this._commitSwipe();
+            this._dropSlide();
+        }, 'scroll-event', (_overview, event) =>
             this._onScroll(event) ?? Clutter.EVENT_PROPAGATE, this);
 
         // A workspace may be dropped anywhere on another monitor. Everything

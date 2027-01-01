@@ -17,7 +17,8 @@ const DRAG_THRESHOLD = 10;
 const MOMENTUM_MIN_VELOCITY = 0.3; // px per ms
 const MOMENTUM_DURATION = 600;
 
-function _dragThreshold() {
+// How far a press may travel and still be a click
+export function dragThreshold() {
     return DRAG_THRESHOLD * St.ThemeContext.get_for_stage(global.stage).scale_factor;
 }
 
@@ -75,8 +76,8 @@ export function connectClickHandler(actor, callback, options = {}) {
 
         if (type === Clutter.EventType.TOUCH_UPDATE) {
             let [x, y] = event.get_coords();
-            if (Math.abs(x - touchStart[0]) > _dragThreshold() ||
-                Math.abs(y - touchStart[1]) > _dragThreshold())
+            if (Math.abs(x - touchStart[0]) > dragThreshold() ||
+                Math.abs(y - touchStart[1]) > dragThreshold())
                 touchStart = null;
             return Clutter.EVENT_STOP;
         }
@@ -96,6 +97,34 @@ export function connectClickHandler(actor, callback, options = {}) {
 }
 
 /**
+ * Keep a scroll view that scrolls vertically from moving sideways.
+ *
+ * St.ScrollView also takes sideways touchpad movement when its horizontal
+ * scrollbar is off, whenever the contents are any wider than the view.
+ *
+ * @param {St.ScrollView} scrollView - The scroll view to hold in place
+ * @returns {number} Signal handler ID, on its horizontal adjustment
+ */
+export function lockHorizontalScroll(scrollView) {
+    return scrollView.hadjustment.connect('notify::value', adjustment => {
+        if (adjustment.value !== 0)
+            adjustment.value = 0;
+    });
+}
+
+const _touchScrolls = new WeakMap();
+
+/**
+ * Forget the finger that is on a scroll view, when it turns out to be for
+ * something else. The view does not get to see it lift.
+ *
+ * @param {St.ScrollView} scrollView - One with enableTouchScroll()
+ */
+export function cancelTouchScroll(scrollView) {
+    _touchScrolls.get(scrollView)?.();
+}
+
+/**
  * Let a scroll view be scrolled by dragging it on a touchscreen.
  *
  * Runs in the capture phase so it sees the touch before the item under the
@@ -111,6 +140,9 @@ export function connectClickHandler(actor, callback, options = {}) {
 export function enableTouchScroll(scrollView, options = {}) {
     const horizontal = options.horizontal ?? false;
     let drag = null;
+    _touchScrolls.set(scrollView, () => {
+        drag = null;
+    });
 
     const adjustment = () => horizontal
         ? scrollView.hadjustment
@@ -149,7 +181,7 @@ export function enableTouchScroll(scrollView, options = {}) {
         if (type === Clutter.EventType.TOUCH_UPDATE) {
             let pos = position(event);
             if (!drag.dragging) {
-                if (Math.abs(pos - drag.startPos) <= _dragThreshold())
+                if (Math.abs(pos - drag.startPos) <= dragThreshold())
                     return Clutter.EVENT_PROPAGATE;
                 drag.dragging = true;
                 // Start from here so the content does not jump by the threshold

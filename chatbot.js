@@ -12,7 +12,7 @@ import Clutter from 'gi://Clutter';
 import Soup from 'gi://Soup?version=3.0';
 
 import { _ } from './translations.js';
-import { enableTouchScroll } from './touch-helper.js';
+import { enableTouchScroll, lockHorizontalScroll } from './touch-helper.js';
 import {
     CHATBOT_SETTINGS_FILE,
     CHATBOT_PANEL_WIDTH,
@@ -259,6 +259,7 @@ class PrayaChatbotPanel extends St.BoxLayout {
             y_expand: true,
             clip_to_allocation: true,
         });
+        lockHorizontalScroll(this._scrollView);
         enableTouchScroll(this._scrollView);
 
         // Create messages container - y_expand: false ensures it doesn't fill the viewport
