@@ -424,6 +424,10 @@ msgstr "Kalender"
 msgid "Quick Access"
 msgstr "Akses Cepat"
 
+#: praya-preferences.py
+msgid "Coding agents"
+msgstr "Agen koding"
+
 #: praya-preferences.py:523
 msgid "Performance"
 msgstr "Performa"
@@ -711,6 +715,18 @@ msgstr "%d mnt"
 #: agentPill.js
 msgid "%d h"
 msgstr "%d jam"
+
+#: agentPill.js
+msgid "%d d"
+msgstr "%d hari"
+
+#: agentPill.js
+msgid "%s: stopped"
+msgstr "%s: terhenti"
+
+#: agentPill.js
+msgid "stopped when you logged out"
+msgstr "terhenti saat Anda keluar"
 
 #: praya-preferences.py
 msgid "Show the show desktop button"

@@ -104,15 +104,18 @@ questions are answered in the agent's own window, never in the panel.
 - **`agentList.js`**: pure state and ordering, tested by `agentList.test.js`.
 - **`agentService.js`**: the D-Bus service agents report to, and finding their
   window. It stays alive while the screen is locked, when GNOME turns
-  extensions off.
+  extensions off. It saves the list in `~/.local/state/praya/agents.json` and
+  restores it at login. Logging out ends the sessions just before the shell, so
+  the file keeps those that ended in the last minute.
 - **`agentPill.js`**: the pill and its list. It has an icon for each agent
-  that is not `seen` yet. With several agents it shows the name of each
+  in the list. With several agents it shows the name of each
   for 5 seconds, unless one waits for the user. Agents that ended stay in the
   list until removed with their × button, or until their session ends. The pill is visible while
   sharing the screen, so it never shows the text of a question.
 - **`agentExpansion.js`**: the top bar growing into the list, like a notch
-  (geometry in `agentExpansionLayout.js`, tested). Hovering shows it without
-  a grab, as that would take the keyboard from the app in use; a click pins it.
+  (geometry in `agentExpansionLayout.js`, tested). A click opens it. With
+  `agentsHoverActivate` (off by default) hovering does too, without a grab, as
+  that would take the keyboard from the app in use; a click then pins it.
 - **`marquee.js`**: the scrolling text of the pill (30 characters at most).
 - **`agents/`**: the Claude Code plugin and the D-Bus API (`agents/README.md`),
   tested by `test_praya_agent_hook.py`. The hook must never print anything or
@@ -120,6 +123,14 @@ questions are answered in the agent's own window, never in the panel.
 
 Icons in `assets/agent-*-symbolic.svg` must be filled shapes: GNOME recolours
 symbolic icons by their fill, which turns outlines drawn with a stroke solid.
+
+## Menus that grow out of the top bar
+
+**`barMenu.js`** changes how the menus in GNOME's panel (quick settings, the
+calendar, app indicators, other extensions) are placed, drawn and animated, so
+that they are one shape with the panel, like the list of agents. The shape and its timing are in **`notchShape.js`**. It
+relies on private parts of GNOME's `BoxPointer` (`_reposition`, `open`,
+`close`): check those for each GNOME version.
 
 ## Kancil
 

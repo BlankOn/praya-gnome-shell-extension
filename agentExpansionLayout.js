@@ -1,7 +1,7 @@
 /* agentExpansionLayout.js
  *
  * Pure geometry of the top bar expanding into the list of coding agents (see
- * agentExpansion.js). This module deliberately has no `gi://…` imports so it
+ * agentExpansion.js) or a menu (barMenu.js). This module deliberately has no `gi://…` imports so it
  * can be unit tested with plain Node.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -20,13 +20,14 @@ export function growsUp(panelY, panelHeight, monitor) {
  * @param {{x: number, width: number}} o.pill - what it grows out of
  * @param {{y: number, height: number}} o.panel
  * @param {{x: number, y: number, width: number, height: number}} o.monitor
- * @param {number} o.width - full width, flares included
+ * @param {number} [o.width] - full width, flares included, centred on the pill
+ * @param {{x: number, width: number}} [o.full] - or where it has to be at the end
  * @param {number} o.height - full height
  * @param {number} o.progress - 0 to 1
  * @returns {{x: number, y: number, width: number, height: number, up: boolean}}
  */
-export function expansionRect({ pill, panel, monitor, width, height, progress }) {
-    const full = Math.min(width, monitor.width);
+export function expansionRect({ pill, panel, monitor, width, full: end, height, progress }) {
+    const full = Math.min(end?.width ?? width, monitor.width);
     const clampX = (x, w) =>
         Math.max(monitor.x, Math.min(x, monitor.x + monitor.width - w));
     const centre = pill.x + pill.width / 2;
@@ -34,7 +35,7 @@ export function expansionRect({ pill, panel, monitor, width, height, progress })
 
     const w = Math.round(start + (full - start) * progress);
     const startX = clampX(centre - start / 2, start);
-    const endX = clampX(centre - full / 2, full);
+    const endX = end?.x ?? clampX(centre - full / 2, full);
     const x = Math.round(startX + (endX - startX) * progress);
     const h = Math.max(1, Math.round(height * progress));
     const up = growsUp(panel.y, panel.height, monitor);

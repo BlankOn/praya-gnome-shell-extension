@@ -253,10 +253,13 @@
 }
 
 /* Quick settings and the date next to each other: GNOME gives each of them
-   room on both sides, and the date twice, which leaves wide gaps */
+   room on both sides, and the date twice, which leaves wide gaps. Keep the
+   room inside their rounded background, and take it from in between. */
 #panel .panel-button.praya-tight {
-    -natural-hpadding: 4px;
-    -minimum-hpadding: 4px;
+    -natural-hpadding: 9px;
+    -minimum-hpadding: 9px;
+    border-left-width: 1px;
+    border-right-width: 1px;
 }
 
 #panel .panel-button.praya-tight.clock-display {
@@ -265,8 +268,62 @@
 }
 
 #panel .panel-button.praya-tight.clock-display .clock {
-    padding-left: 6px;
-    padding-right: 6px;
+    padding-left: 9px;
+    padding-right: 9px;
+    border-left-width: 1px;
+    border-right-width: 1px;
+}
+
+/* Their menus grow out of the bar (barMenu.js draws the background), and the
+   buttons melt into it meanwhile */
+.popup-menu-boxpointer.praya-bar-menu-pointer {
+    -arrow-rise: 0;
+    -boxpointer-gap: 0;
+}
+
+.popup-menu-content.praya-bar-menu {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+#panel .panel-button.praya-bar-button:active,
+#panel .panel-button.praya-bar-button:active:hover,
+#panel .panel-button.praya-bar-button.clock-display:active,
+#panel .panel-button.praya-bar-button.clock-display:active:hover,
+#panel .panel-button.praya-bar-button.clock-display:active .clock,
+#panel .panel-button.praya-bar-button.clock-display:active .clock:hover {
+    box-shadow: none;
+    background-color: transparent;
+}
+
+/* GNOME paints these in the grey of its own menus, which shows on black */
+.praya-bar-menu .calendar-day,
+.praya-bar-menu .calendar-day-heading,
+.praya-bar-menu .calendar-month-label,
+.praya-bar-menu .calendar-month-header .pager-button {
+    background-color: transparent;
+}
+
+.praya-bar-menu .calendar-day:hover,
+.praya-bar-menu .calendar-day:focus,
+.praya-bar-menu .calendar-month-header .pager-button:hover,
+.praya-bar-menu .calendar-month-header .pager-button:focus {
+    background-color: rgba(255, 255, 255, 0.15);
+}
+
+.praya-bar-menu .calendar-day:selected,
+.praya-bar-menu .calendar-day:active,
+.praya-bar-menu .calendar-month-header .pager-button:active {
+    background-color: rgba(255, 255, 255, 0.25);
+}
+
+.praya-bar-menu .calendar-day.calendar-today,
+.praya-bar-menu .calendar-day.calendar-today:hover,
+.praya-bar-menu .calendar-day.calendar-today:focus,
+.praya-bar-menu .calendar-day.calendar-today:selected,
+.praya-bar-menu .calendar-day.calendar-today:active {
+    background-color: -st-accent-color;
 }
 
 /* Taskbar */
@@ -683,6 +740,10 @@
 
 .praya-agent-icon-done {
     color: #97c459;
+}
+
+.praya-agent-icon-stopped {
+    color: #c0bfbc;
 }
 
 .praya-agent-icon-error {

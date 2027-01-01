@@ -2,9 +2,15 @@
 
 Praya shows running coding agents as one pill in the panel: the agent that
 needs you most, and a status icon for each. When none needs you, it shows each
-in turn. The icon of one that is done goes away once you opened it. Clicking it opens the window the agent runs in, or with several agents
+in turn. The icon of one that is done stays until you remove it from the list. Clicking it opens the window the agent runs in, or with several agents
 expands the top bar into a list of all of them. Agents that are done stay in
 the list until you remove them with ×, or their session ends.
+
+The list is still there after you log out and in again. Agents that were
+running then show as stopped; clicking one opens the app it ran in, and it
+goes back to normal once you resume that session. For this, Praya keeps what
+it shows, the start of your prompts included, in
+`~/.local/state/praya/agents.json`, which only you can read.
 
 ## Claude Code
 

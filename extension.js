@@ -41,6 +41,7 @@ import { repairLeftoverPortal } from './sessionRepair.js';
 import { connectClickHandler } from './touch-helper.js';
 import { AgentService } from './agentService.js';
 import { AgentPill } from './agentPill.js';
+import { BarMenus } from './barMenu.js';
 import {
     POWER_INDICATOR_RETRY_MS,
     POWER_INDICATOR_MAX_RETRIES,
@@ -240,7 +241,11 @@ export default class PrayaExtension extends Extension {
         this._agentService ??= new AgentService();
         this._agentPill = new AgentPill(this._agentService,
             `${this.path}/assets`, () => this._taskbar?.updateMaxWidth());
+        this._agentPill.hoverActivate = this._servicesConfig.agentsHoverActivate || false;
         Main.panel._rightBox.insert_child_at_index(this._agentPill, 0);
+
+        // The menus in the panel grow out of it too, except our own
+        this._barMenus = new BarMenus(['praya-indicator']);
 
         // Setup hover trigger for quick settings
         this._setupQuickSettingsHover();
@@ -298,6 +303,7 @@ export default class PrayaExtension extends Extension {
             showDesktopHoverActivate: false,
             calendarHoverActivate: false,
             quickAccessHoverActivate: false,
+            agentsHoverActivate: false,
             floatingPanel: true,
             panelPosition: 'top',
             panelOpacity: 100,
@@ -495,6 +501,8 @@ export default class PrayaExtension extends Extension {
         if (oldConfig.quickAccessHoverActivate !== newConfig.quickAccessHoverActivate) {
             this._quickAccessHoverActivate = newConfig.quickAccessHoverActivate || false;
         }
+        if (this._agentPill)
+            this._agentPill.hoverActivate = newConfig.agentsHoverActivate || false;
 
         // Apply posture service toggle
         if (oldConfig.posture !== newConfig.posture) {
@@ -879,19 +887,13 @@ export default class PrayaExtension extends Extension {
             : `background-color: rgba(${rgb}, ${alpha.toFixed(2)});`);
     }
 
-    // Apply the same alpha to the backgrounds of GNOME Shell popups: the
-    // calendar/notifications menu, the quick-settings menu, and the desktop
-    // right-click menu. Text and controls stay fully opaque.
+    // Apply the same alpha to the background of the desktop right-click menu.
+    // Text and controls stay fully opaque. Quick settings and the calendar
+    // have the panel's own background (barMenu.js).
     _applyPopupOpacity(percent) {
         let alpha = percent >= 100 ? 1.0 : percent / 100;
 
         let boxes = [];
-        let status = Main.panel.statusArea;
-        if (status.dateMenu?.menu?.box)
-            boxes.push(status.dateMenu.menu.box);
-        if (status.quickSettings?.menu?.box)
-            boxes.push(status.quickSettings.menu.box);
-
         for (let manager of Main.layoutManager._bgManagers || []) {
             let menu = manager.backgroundActor?._backgroundMenu;
             if (menu?.box)
@@ -2771,6 +2773,9 @@ export default class PrayaExtension extends Extension {
             this._showDesktopButton = null;
             this._showDesktopOverlay = null;
         }
+
+        this._barMenus?.destroy();
+        this._barMenus = null;
 
         this._agentPill?.destroy();
         this._agentPill = null;

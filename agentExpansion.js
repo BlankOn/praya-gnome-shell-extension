@@ -10,21 +10,17 @@
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
-import Clutter from 'gi://Clutter';
-import Graphene from 'gi://Graphene';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import { expansionRect, growsUp } from './agentExpansionLayout.js';
+import {
+    FLARE, animateClose, animateOpen, contentOpacity, createProgress, drawNotch,
+} from './notchShape.js';
 
-const OPEN_MS = 420;
-const CLOSE_MS = 240;
-// Fast out of the pill, then just past the full size and back
-const OPEN_CURVE = [[0.22, 1.3], [0.36, 1.02]];
 // In logical pixels
 const WIDTH = 440;
-const FLARE = 12;
 const RADIUS = 22;
 // The rest scrolls
 const MAX_MONITOR_SHARE = 0.6;
@@ -59,10 +55,7 @@ export class AgentExpansion extends PopupMenu.PopupMenuBase {
         this._clip.add_child(this._scroll);
         this.actor.add_child(this._clip);
 
-        this._progress = new St.Adjustment({
-            actor: this.actor, lower: 0, upper: 1.2, value: 0,
-        });
-        this._progress.connect('notify::value', () => this._place());
+        this._progress = createProgress(this.actor, () => this._place());
 
         global.focus_manager.add_group(this.actor);
         Main.uiGroup.add_child(this.actor);
@@ -98,14 +91,7 @@ export class AgentExpansion extends PopupMenu.PopupMenuBase {
         this.actor.show();
         this.relayout();
         this.emit('shown-changed', true);
-        this._progress.remove_transition('value');
-        this._progress.ease(1, {
-            duration: OPEN_MS,
-            mode: Clutter.AnimationMode.EASE_OUT_QUINT,
-        });
-        // There is no transition when animations are turned off
-        this._progress.get_transition('value')?.set_cubic_bezier_progress(
-            ...OPEN_CURVE.map(([x, y]) => new Graphene.Point({ x, y })));
+        animateOpen(this._progress);
         return true;
     }
 
@@ -128,13 +114,9 @@ export class AgentExpansion extends PopupMenu.PopupMenuBase {
             this.actor.hide();
             return true;
         }
-        this._progress.ease(0, {
-            duration: CLOSE_MS,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            onComplete: () => {
-                if (!this.isOpen)
-                    this.actor.hide();
-            },
+        animateClose(this._progress, () => {
+            if (!this.isOpen)
+                this.actor.hide();
         });
         return true;
     }
@@ -196,42 +178,13 @@ export class AgentExpansion extends PopupMenu.PopupMenuBase {
         this._scroll.set_position(
             Math.round((inner - this._scroll.width) / 2),
             rect.up ? 0 : rect.height - this._height);
-        // and shows once there is room for it
-        const shown = (this._progress.value - 0.3) / 0.7;
-        this._scroll.opacity = Math.round(255 * Math.max(0, Math.min(1, shown)));
+        this._scroll.opacity = contentOpacity(this._progress.value);
     }
 
-    // The sides curve outwards into the panel, and the far corners are round
     _draw() {
-        const cr = this._shape.get_context();
-        const [width, height] = this._shape.get_surface_size();
-        const flare = Math.min(this._flare, height / 2);
-        const radius = Math.min(this._radius, height - flare);
         const [, panelY] = Main.panel.get_transformed_position();
         const monitor = Main.layoutManager.primaryMonitor;
-        if (monitor && growsUp(panelY, Main.panel.height, monitor)) {
-            cr.translate(0, height);
-            cr.scale(1, -1);
-        }
-
-        cr.moveTo(0, 0);
-        cr.arc(0, flare, flare, -Math.PI / 2, 0);
-        cr.lineTo(flare, height - radius);
-        cr.arcNegative(flare + radius, height - radius, radius, Math.PI, Math.PI / 2);
-        cr.lineTo(width - flare - radius, height);
-        cr.arcNegative(width - flare - radius, height - radius, radius, Math.PI / 2, 0);
-        cr.lineTo(width - flare, flare);
-        cr.arc(width, flare, flare, Math.PI, 1.5 * Math.PI);
-        cr.closePath();
-
-        // The panel may be see-through by the user's choice (20% at least), or
-        // fully so in GNOME's overview, where text would be unreadable
-        const color = Main.panel.get_theme_node().get_background_color();
-        if (color.alpha < 50)
-            cr.setSourceRGBA(0, 0, 0, 1);
-        else
-            cr.setSourceRGBA(color.red / 255, color.green / 255, color.blue / 255, color.alpha / 255);
-        cr.fill();
-        cr.$dispose();
+        drawNotch(this._shape, this._flare, this._radius,
+            !!monitor && growsUp(panelY, Main.panel.height, monitor));
     }
 }

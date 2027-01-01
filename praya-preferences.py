@@ -159,6 +159,7 @@ DEFAULT_SERVICES_CONFIG = {
     'showDesktopHoverActivate': False,
     'calendarHoverActivate': False,
     'quickAccessHoverActivate': False,
+    'agentsHoverActivate': False,
     'floatingPanel': True,
     'panelPosition': 'top',
     'panelOpacity': 100,
@@ -517,6 +518,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
             ('showDesktopHoverActivate',    _('Show Desktop')),
             ('calendarHoverActivate',       _('Calendar')),
             ('quickAccessHoverActivate',    _('Quick Access')),
+            ('agentsHoverActivate',         _('Coding agents')),
         ]
         self._hover_rows = {}
         for key, label in hover_keys:

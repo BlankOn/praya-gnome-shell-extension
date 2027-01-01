@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
     updateAgent, visibleAgents, pillAgents, nextAgent, markSeen, dismiss,
+    saveAgents, restoreAgents,
     isAmbiguous, processStart, findAgentWindow,
 } from './agentList.js';
 
@@ -146,4 +147,39 @@ test('nextAgent: goes around, and starts over when the last one is gone', () => 
     assert.equal(nextAgent(turns, 'b').id, 'a');
     assert.equal(nextAgent(turns, 'gone').id, 'a');
     assert.equal(nextAgent([], 'a'), undefined);
+});
+
+test('saveAgents, restoreAgents: the list after logging out', () => {
+    const agents = new Map();
+    updateAgent(agents, 'run', { state: 'running', title: 'Fix it', pid: 10, pids: [10, 9] }, 1);
+    updateAgent(agents, 'live', { state: 'running', pid: 11, pids: [11] }, 2);
+    updateAgent(agents, 'done', { state: 'done' }, 3);
+    updateAgent(agents, 'idle', { state: 'idle' }, 4);
+    markSeen(agents.get('done'));
+    const gone = new Map([
+        ['quit', { agent: { id: 'quit', name: 'q', state: 'ask', pid: 11 }, at: 90000 }],
+        ['old', { agent: { id: 'old', name: 'o', state: 'done' }, at: 10000 }],
+    ]);
+    const data = JSON.parse(JSON.stringify(saveAgents(agents, gone, 100000)));
+    const restored = restoreAgents(data, agent => agent.pid === 11);
+
+    assert.deepEqual(Object.fromEntries([...restored].map(([id, a]) => [id, a.state])),
+        { run: 'stopped', live: 'running', done: 'done', quit: 'stopped' });
+    assert.equal(restored.get('run').title, 'Fix it');
+    assert.equal(restored.get('run').since, 100000);
+    assert.equal(restored.get('run').pid, 0);
+    assert.equal(restored.get('quit').since, 90000);
+    assert.deepEqual(restored.get('live').pids, [11]);
+    assert.equal(restored.get('done').seen, true);
+
+    // Resuming the session takes it from there; agents cannot say 'stopped'
+    assert.equal(updateAgent(restored, 'run', { state: 'stopped' }, 1), null);
+    updateAgent(restored, 'run', { state: 'running', prompt: true, time: 1 }, 200000);
+    assert.equal(restored.get('run').state, 'running');
+    assert.equal(dismiss(restored.get('quit')), true);
+});
+
+test('restoreAgents: a damaged file', () => {
+    for (const data of [null, 5, {}, { agents: 'x' }, { agents: [null, {}, { id: 3 }, { id: 'a', state: 'odd' }] }])
+        assert.equal(restoreAgents(data, () => false).size, 0);
 });

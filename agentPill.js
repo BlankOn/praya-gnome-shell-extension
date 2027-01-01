@@ -20,7 +20,7 @@ import { _ } from './translations.js';
 import { AgentExpansion } from './agentExpansion.js';
 import { Marquee } from './marquee.js';
 import {
-    ASK, ERROR, DONE, RUNNING, visibleAgents, pillAgents, nextAgent, hasEnded,
+    ASK, ERROR, DONE, RUNNING, STOPPED, visibleAgents, pillAgents, nextAgent, hasEnded,
     isAmbiguous,
 } from './agentList.js';
 
@@ -69,6 +69,8 @@ function pillText(agent) {
         text = _('%s stopped with an error');
     } else if (agent.state === DONE) {
         text = _('%s: done');
+    } else if (agent.state === STOPPED) {
+        text = _('%s: stopped');
     } else {
         const activity = activityText({ ...agent, detail: agent.activity === 'run' ? '' : agent.detail });
         return activity ? `${agent.name}: ${activity}` : agent.name;
@@ -88,6 +90,8 @@ function listText(agent) {
         text = agent.detail || _('stopped with an error');
     } else if (agent.state === DONE) {
         text = _('done');
+    } else if (agent.state === STOPPED) {
+        text = _('stopped when you logged out');
     } else {
         text = activityText(agent);
     }
@@ -100,7 +104,9 @@ function elapsedText(agent) {
         return '';
     if (minutes < 60)
         return _('%d min').replace('%d', minutes);
-    return _('%d h').replace('%d', Math.floor(minutes / 60));
+    if (minutes < 48 * 60)
+        return _('%d h').replace('%d', Math.floor(minutes / 60));
+    return _('%d d').replace('%d', Math.floor(minutes / 1440));
 }
 
 const StateIcon = GObject.registerClass(
@@ -121,6 +127,7 @@ class PrayaAgentStateIcon extends St.Icon {
         this._state = state;
         const name = {
             [ASK]: 'question', [ERROR]: 'error', [DONE]: 'done', [RUNNING]: 'running',
+            [STOPPED]: 'stopped',
         }[state];
         this.gicon = agentIcon(this._iconsDir, name);
         this.style_class = `praya-agent-icon-${name}`;
@@ -181,6 +188,8 @@ class PrayaAgentPill extends St.Button {
         this._service = service;
         this._iconsDir = iconsDir;
         this._onResized = onResized;
+        /** Whether pointing at the pill opens the list, without a click. */
+        this.hoverActivate = false;
 
         const content = new St.BoxLayout({
             style_class: 'praya-agent-pill-content',
@@ -232,7 +241,7 @@ class PrayaAgentPill extends St.Button {
         const inside = this.hover || this._menu.actor.hover;
         if (inside === this._menu.isOpen || this._menu.pinned)
             return;
-        if (inside && (!this.hover || Main.modalCount > 0 ||
+        if (inside && (!this.hoverActivate || !this.hover || Main.modalCount > 0 ||
             GLib.get_monotonic_time() / 1000 - this._closedAt < HOVER_AGAIN_MS))
             return;
         this._hoverId = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
@@ -290,7 +299,7 @@ class PrayaAgentPill extends St.Button {
 
         const agent = turns.find(a => a.id === this._currentId) ?? turns[0];
         this._currentId = agent.id;
-        this._updateIcons(visible.filter(a => !a.seen));
+        this._updateIcons(visible);
         if (agent.state === ASK)
             this.add_style_pseudo_class('ask');
         else
@@ -311,8 +320,8 @@ class PrayaAgentPill extends St.Button {
         this._onResized();
     }
 
-    // An icon for each agent, until the user has looked at how it ended.
-    // Those that stay are kept, or their spinning would start over.
+    // An icon for each agent in the list, also those that ended, until they
+    // are removed from it. Icons that stay are kept, or their spinning would start over.
     _updateIcons(agents) {
         const old = new Map(this._icons.get_children().map(icon => [icon.agentId, icon]));
         agents.slice(0, MAX_ICONS).forEach((agent, i) => {
@@ -329,7 +338,6 @@ class PrayaAgentPill extends St.Button {
         });
         for (const icon of old.values())
             icon.destroy();
-        this._icons.visible = agents.length > 0;
         this._more.visible = agents.length > MAX_ICONS;
         this._more.text = `+${agents.length - MAX_ICONS}`;
     }
@@ -524,7 +532,8 @@ class PrayaAgentPill extends St.Button {
             row.add_style_class_name('praya-agent-row-ask');
         else
             row.remove_style_class_name('praya-agent-row-ask');
-        row.nameLabel.text = agent.title && isAmbiguous(agent, visible)
+        // After a login the title is what tells which task it was
+        row.nameLabel.text = agent.title && (agent.state === STOPPED || isAmbiguous(agent, visible))
             ? `${agent.name} · ${agent.title}` : agent.name;
         row.detailLabel.text = listText(agent);
         row.detailLabel.visible = row.detailLabel.text !== '';

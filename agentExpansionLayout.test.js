@@ -30,3 +30,10 @@ test('grows up from a panel at the bottom', () => {
     assert.equal(r.up, true);
     assert.equal(r.y + r.height, 760);
 });
+
+test('ends where a menu is', () => {
+    const full = { x: 700, width: 500 };
+    const at = progress => expansionRect({ ...base, width: undefined, full, progress });
+    assert.deepEqual(at(0), { x: 600, y: 40, width: 200, height: 1, up: false });
+    assert.deepEqual(at(1), { x: 700, y: 40, width: 500, height: 300, up: false });
+});

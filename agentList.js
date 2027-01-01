@@ -16,15 +16,21 @@ export const RUNNING = 'running';
 export const ASK = 'ask';
 export const ERROR = 'error';
 export const DONE = 'done';
+// Cut off by the end of the user's session. Only set here, when the list is
+// restored at the next login.
+export const STOPPED = 'stopped';
 
-// What to show first. Running comes last: it is the only one that does not
-// wait for the user.
-const ORDER = [ASK, ERROR, DONE, RUNNING];
-const STATES = [IDLE, ...ORDER];
+// What to show first. Running comes after what waits for the user.
+const ORDER = [ASK, ERROR, DONE, RUNNING, STOPPED];
+// What an agent can report
+const STATES = [IDLE, ASK, ERROR, DONE, RUNNING];
 
 const MAX_AGENTS = 50;
 const MAX_TEXT = 200;
 const MAX_PIDS = 64;
+// How long a session that ended is still saved. Logging out ends them all
+// shortly before the shell itself.
+export const GONE_MS = 60000;
 
 function cleanText(value) {
     if (typeof value !== 'string')
@@ -142,9 +148,9 @@ export function nextAgent(turns, id) {
     return turns[(turns.findIndex(agent => agent.id === id) + 1) % turns.length];
 }
 
-/** Whether @agent is done or stopped with an error. */
+/** Whether @agent is done, or stopped by an error or the end of the session. */
 export function hasEnded(agent) {
-    return agent.state === DONE || agent.state === ERROR;
+    return [DONE, ERROR, STOPPED].includes(agent.state);
 }
 
 /** The user has seen how @agent ended. It stays in the list until removed. */
@@ -161,6 +167,66 @@ export function dismiss(agent) {
         return false;
     agent.state = IDLE;
     return true;
+}
+
+const SAVED = ['id', 'name', 'program', 'title', 'state', 'activity', 'detail',
+    'part', 'since', 'started', 'seen', 'app', 'pid', 'pids', 'processStart'];
+
+/**
+ * What to write to disk to have the list again at the next login.
+ *
+ * @param {Map<string, object>} agents
+ * @param {Map<string, {agent: object, at: number}>} gone - sessions that
+ *   ended, and when
+ * @param {number} now - current time in ms
+ * @returns {object}
+ */
+export function saveAgents(agents, gone, now) {
+    const pick = agent => Object.fromEntries(SAVED
+        .filter(key => agent[key] !== undefined).map(key => [key, agent[key]]));
+    const ended = [...gone.values()].filter(({ at }) => now - at < GONE_MS);
+    return {
+        saved: now,
+        agents: [
+            ...visibleAgents(agents).map(pick),
+            ...ended.map(({ agent, at }) => ({ ...pick(agent), gone: at })),
+        ],
+    };
+}
+
+/**
+ * The list as saved. Those that no longer run were stopped, unless they had
+ * ended by themselves.
+ *
+ * @param {object} data - from saveAgents()
+ * @param {Function} isAlive - whether the process of an agent still runs
+ * @returns {Map<string, object>}
+ */
+export function restoreAgents(data, isAlive) {
+    const agents = new Map();
+    const list = Array.isArray(data?.agents) ? data.agents : [];
+    for (const item of list.slice(0, MAX_AGENTS)) {
+        if (typeof item?.id !== 'string' || !item.id || !ORDER.includes(item.state))
+            continue;
+        const agent = {
+            id: item.id, state: item.state, seen: item.seen === true, time: 0,
+            since: Number(item.since) || 0, pid: 0, pids: [],
+        };
+        for (const key of ['name', 'program', 'title', 'activity', 'detail', 'part', 'app'])
+            agent[key] = cleanText(item[key]);
+        if (!item.gone && isAlive(item)) {
+            agent.pid = cleanPids([item.pid])[0] ?? 0;
+            agent.pids = cleanPids(item.pids);
+            agent.processStart = item.processStart;
+            agent.started = Number(item.started) || undefined;
+        } else if (!hasEnded(agent)) {
+            agent.state = STOPPED;
+            agent.since = Number(item.gone ?? data.saved) || agent.since;
+            agent.seen = false;
+        }
+        agents.set(agent.id, agent);
+    }
+    return agents;
 }
 
 /** Whether another visible agent has the same name, so it needs its title. */
