@@ -35,6 +35,7 @@ import { OverviewPanel } from './overviewPanel.js';
 import { WorkspaceGlance } from './workspaceGlance.js';
 import { MonitorWorkspaces } from './monitorWorkspaces.js';
 import { hiddenWindows } from './monitorRows.js';
+import { installHotCornerOverrides, restoreHotCornerOverrides } from './hotCorner.js';
 import { findNotch } from './notchMonitor.js';
 import { panelHeightCss, withPanelStyle } from './panelHeight.js';
 import { repairLeftoverPortal } from './sessionRepair.js';
@@ -2259,38 +2260,21 @@ export default class PrayaExtension extends Extension {
     }
 
     _setupHotCorner() {
-        // Store original hot corner functions to restore later
-        this._originalHotCorners = [];
-
-        // Disable all existing hot corners and override with our behavior
-        for (let hotCorner of Main.layoutManager.hotCorners) {
-            if (hotCorner) {
-                // Store original _toggleOverview function
-                this._originalHotCorners.push({
-                    corner: hotCorner,
-                    originalToggle: hotCorner._toggleOverview.bind(hotCorner)
-                });
-
-                // Override to open our panel instead
-                hotCorner._toggleOverview = () => {
-                    if (this._indicator && !this._indicator._panelVisible) {
-                        this._indicator._showPanel();
-                    }
-                };
-            }
-        }
+        // Override to open our panel instead of the overview. hotCorners can
+        // hold null entries and other extensions' hot areas (Dock!ng), which
+        // have no _toggleOverview; the helper skips those.
+        this._originalHotCorners = installHotCornerOverrides(
+            Main.layoutManager.hotCorners,
+            () => {
+                if (this._indicator && !this._indicator._panelVisible) {
+                    this._indicator._showPanel();
+                }
+            });
     }
 
     _restoreHotCorner() {
-        // Restore original hot corner behavior
-        if (this._originalHotCorners) {
-            for (let item of this._originalHotCorners) {
-                if (item.corner && item.originalToggle) {
-                    item.corner._toggleOverview = item.originalToggle;
-                }
-            }
-            this._originalHotCorners = null;
-        }
+        restoreHotCornerOverrides(this._originalHotCorners);
+        this._originalHotCorners = null;
     }
 
     _restoreDateTimePosition() {
