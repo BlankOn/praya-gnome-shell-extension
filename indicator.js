@@ -21,6 +21,8 @@ import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.j
 import { _ } from './translations.js';
 import { ChatbotSettings, PrayaChatbotPanel } from './chatbot.js';
 import { connectClickHandler, enableTouchScroll, lockHorizontalScroll } from './touch-helper.js';
+import { DragReorder } from './dragReorder.js';
+import { moveFavourite, moveItem } from './favouriteOrder.js';
 import { SearchProviders } from './searchProviders.js';
 import { queryTerms, flattenSections, rankAppMatches } from './searchResults.js';
 import {
@@ -103,6 +105,9 @@ class PrayaIndicator extends PanelMenu.Button {
         // Favourites
         this._favourites = [];
         this._loadFavourites();
+        this._favouriteItems = [];
+        this._favouritesBox = null;
+        this._favouritesDrag = null;
 
         // Context menu for right-click
         this._contextMenu = null;
@@ -698,6 +703,32 @@ class PrayaIndicator extends PanelMenu.Button {
         }
     }
 
+    // A favourite was dragged to another place. The menu stays as it is
+    // otherwise, with what is typed in the search and how far it is scrolled.
+    _moveFavourite(from, to) {
+        let items = moveItem(this._favouriteItems, from, to);
+        this._favourites = moveFavourite(this._favourites,
+            this._favouriteItems.map(item => item._appData.id), from, to);
+        this._saveFavourites();
+
+        this._favouriteItems = items;
+        this._favouritesDrag.setItems(items);
+        if (this._favouritesBox._setGridItems)
+            this._favouritesBox._setGridItems(items);
+        else
+            items.forEach((item, i) => this._favouritesBox.set_child_at_index(item, i));
+
+        // Another screen may have been opened meanwhile, by typing
+        if (!this._screenNavItems.includes(items[0]))
+            return;
+        // The arrow keys go through them in the new order
+        for (let item of this._menuItems)
+            item.remove_style_class_name('praya-menu-item-focused');
+        this._registerMenuItems(
+            items.concat(this._screenNavItems.slice(items.length)),
+            this._currentScrollView);
+    }
+
     _getFavouriteApps() {
         let favouriteApps = [];
         for (let appId of this._favourites) {
@@ -1249,7 +1280,8 @@ class PrayaIndicator extends PanelMenu.Button {
         }
 
         // Don't schedule hide if context menu is open or transitioning chatbot
-        if (this._contextMenu || this._isTransitioningChatbot) {
+        if (this._contextMenu || this._isTransitioningChatbot ||
+            this._favouritesDrag?.isDragging) {
             return;
         }
 
@@ -1265,7 +1297,8 @@ class PrayaIndicator extends PanelMenu.Button {
         this._hoverTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
             this._hoverTimeoutId = null;
             // Double-check context menu isn't open and not transitioning when timeout fires
-            if (!this._contextMenu && !this._isTransitioningChatbot) {
+            if (!this._contextMenu && !this._isTransitioningChatbot &&
+                !this._favouritesDrag?.isDragging) {
                 this._hidePanel();
             }
             return GLib.SOURCE_REMOVE;
@@ -1866,47 +1899,40 @@ class PrayaIndicator extends PanelMenu.Button {
         // Show favourite apps above Applications
         let favouriteApps = this._getFavouriteApps();
         if (favouriteApps.length > 0) {
-            if (useGrid) {
-                let gridContainer = this._createAppGridContainer();
-                for (let appData of favouriteApps) {
-                    let gridItem = this._createAppGridItem(appData, true);
-                    gridItem._hasChildren = false;
-                    gridItem._appData = appData;
-                    gridItem._activateCallback = ((data) => () => {
-                        this._launchAppFromData(data);
-                        this._hidePanel();
-                    })(appData);
-                    connectClickHandler(gridItem, () => {
-                        gridItem._activateCallback();
-                    }, {
-                        onRightClick: (actor) => {
-                            this._showContextMenu(appData, actor);
-                        },
-                    });
-                    gridContainer._addGridItem(gridItem);
-                    navItems.push(gridItem);
-                }
-                menuBox.add_child(gridContainer);
-            } else {
-                for (let appData of favouriteApps) {
-                    let appItem = this._createAppMenuItemFromData(appData, true);
-                    appItem._hasChildren = false;
-                    appItem._appData = appData;
-                    appItem._activateCallback = ((data) => () => {
-                        this._launchAppFromData(data);
-                        this._hidePanel();
-                    })(appData);
-                    connectClickHandler(appItem, () => {
-                        appItem._activateCallback();
-                    }, {
-                        onRightClick: (actor) => {
-                            this._showContextMenu(appData, actor);
-                        },
-                    });
-                    menuBox.add_child(appItem);
-                    navItems.push(appItem);
-                }
-            }
+            let container = useGrid ? this._createAppGridContainer() : menuBox;
+            this._favouritesDrag = new DragReorder({
+                scrollView,
+                onActivate: item => item._activateCallback(),
+                onMove: (from, to) => this._moveFavourite(from, to),
+            });
+            this._favouritesBox = container;
+            this._favouriteItems = favouriteApps.map(appData => {
+                let item = useGrid
+                    ? this._createAppGridItem(appData)
+                    : this._createAppMenuItemFromData(appData);
+                item._hasChildren = false;
+                item._appData = appData;
+                item._activateCallback = () => {
+                    this._launchAppFromData(appData);
+                    this._hidePanel();
+                };
+                this._favouritesDrag.addItem(item);
+                connectClickHandler(item, () => {
+                    item._activateCallback();
+                }, {
+                    onRightClick: (actor) => {
+                        this._showContextMenu(appData, actor);
+                    },
+                });
+                if (useGrid)
+                    container._addGridItem(item);
+                else
+                    container.add_child(item);
+                return item;
+            });
+            navItems.push(...this._favouriteItems);
+            if (useGrid)
+                menuBox.add_child(container);
             // Separator after favourites
             menuBox.add_child(new St.Widget({style_class: 'praya-separator', height: 1, x_expand: true}));
         }
@@ -2967,7 +2993,7 @@ class PrayaIndicator extends PanelMenu.Button {
         return item;
     }
 
-    _createAppMenuItemFromData(appData, showFavStar = false) {
+    _createAppMenuItemFromData(appData) {
         let item = new St.BoxLayout({
             style_class: 'praya-menu-item',
             reactive: true,
@@ -3003,25 +3029,13 @@ class PrayaIndicator extends PanelMenu.Button {
         });
         item.add_child(label);
 
-        // Show pin icon for favourites
-        if (showFavStar && this._isFavourite(appData.id)) {
-            let pinIcon = new St.Icon({
-                icon_name: 'view-pin-symbolic',
-                icon_size: 16,
-                style_class: 'praya-favourite-pin',
-            });
-            pinIcon.set_pivot_point(0.5, 0.5);
-            pinIcon.rotation_angle_z = 45;
-            item.add_child(pinIcon);
-        }
-
         // Store appData for context menu
         item._appData = appData;
 
         return item;
     }
 
-    _createAppGridItem(appData, showFavStar = false) {
+    _createAppGridItem(appData) {
         // Tiles are sized by _createAppGridContainer() so that the chosen
         // number of columns fits the panel width.
         let itemWidth = this._appGridItemWidth || 96;
@@ -3066,17 +3080,6 @@ class PrayaIndicator extends PanelMenu.Button {
         label.clutter_text.set_ellipsize(3); // Pango.EllipsizeMode.END
         label.set_style(`width: ${Math.max(0, itemWidth - 8)}px;`);
         item.add_child(label);
-
-        if (showFavStar && this._isFavourite(appData.id)) {
-            let pinIcon = new St.Icon({
-                icon_name: 'view-pin-symbolic',
-                icon_size: 12,
-                style_class: 'praya-favourite-pin',
-            });
-            pinIcon.set_pivot_point(0.5, 0.5);
-            pinIcon.rotation_angle_z = 45;
-            item.add_child(pinIcon);
-        }
 
         item._appData = appData;
         return item;
@@ -3132,6 +3135,16 @@ class PrayaIndicator extends PanelMenu.Button {
             child._gridContainer = this;
             child._gridIndex = this._gridCount;
             this._gridCount++;
+        };
+
+        // Lay out the same items in another order
+        container._setGridItems = function(items) {
+            for (let item of items)
+                item.get_parent().remove_child(item);
+            this.destroy_all_children();
+            this._gridRow = null;
+            this._gridCount = 0;
+            items.forEach(item => this._addGridItem(item));
         };
 
         return container;
