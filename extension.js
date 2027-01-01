@@ -2628,13 +2628,15 @@ export default class PrayaExtension extends Extension {
         this._isEnabled = false;
         this._appIndicators?.disable();
 
-        // Give GNOME its own overview back while the indicator still exists
-        this._overviewPanel?.destroy();
-        this._overviewPanel = null;
+        // In the reverse order of enable(): they override some of the same
+        // methods, and each gives back what it found
         this._monitorWorkspaces?.destroy();
         this._monitorWorkspaces = null;
         this._workspaceGlance?.destroy();
         this._workspaceGlance = null;
+        // Give GNOME its own overview back while the indicator still exists
+        this._overviewPanel?.destroy();
+        this._overviewPanel = null;
 
         // Drop any modal grab first: leaking one leaves the session with a
         // dead keyboard.
