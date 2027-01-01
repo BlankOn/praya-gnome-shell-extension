@@ -5,3 +5,4 @@ praya-preferences.py
 chatbot.js
 taskbar.js
 agentPill.js
+appindicator/overflow.js

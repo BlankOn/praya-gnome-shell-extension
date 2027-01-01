@@ -326,6 +326,15 @@
     background-color: -st-accent-color;
 }
 
+/* Shows the app indicators over the limit (appindicator/overflow.js) */
+#panel .praya-indicator-arrow {
+    padding: 0 6px;
+}
+
+.praya-indicator-arrow StIcon {
+    icon-size: 16px;
+}
+
 /* Taskbar */
 /* Show Desktop - outer hover area */
 .praya-show-desktop-hover-area {

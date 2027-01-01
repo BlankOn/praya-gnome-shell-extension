@@ -425,6 +425,26 @@ msgid "Quick Access"
 msgstr "Akses Cepat"
 
 #: praya-preferences.py
+msgid "Number of app indicators"
+msgstr "Jumlah indikator aplikasi"
+
+#: praya-preferences.py
+msgid "When there are more, an arrow next to them shows the rest."
+msgstr "Jika lebih banyak, panah di sebelahnya menampilkan sisanya."
+
+#: praya-preferences.py
+msgid "Show all"
+msgstr "Tampilkan semua"
+
+#: appindicator/overflow.js
+msgid "Show more app indicators"
+msgstr "Tampilkan lebih banyak indikator aplikasi"
+
+#: appindicator/overflow.js
+msgid "Show fewer app indicators"
+msgstr "Tampilkan lebih sedikit indikator aplikasi"
+
+#: praya-preferences.py
 msgid "AI Agents"
 msgstr "Agen AI"
 

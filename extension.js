@@ -310,6 +310,7 @@ export default class PrayaExtension extends Extension {
             panelHeight: 100,
             taskbarAvoidNotch: false,
             appIndicators: true,
+            appIndicatorLimit: 0,
             showDesktopButton: true,
             workspacePreviews: true,
             monitorWorkspaces: true,
@@ -453,6 +454,7 @@ export default class PrayaExtension extends Extension {
         // Apply app indicators change
         if (oldConfig.appIndicators !== newConfig.appIndicators)
             this._applyAppIndicators();
+        this._indicatorOverflow?.setLimit(newConfig.appIndicatorLimit);
 
         // Apply show desktop button change
         if (oldConfig.showDesktopButton !== newConfig.showDesktopButton)
@@ -816,20 +818,30 @@ export default class PrayaExtension extends Extension {
     async _applyAppIndicators() {
         let wanted = () => this._isEnabled && this._servicesConfig?.appIndicators !== false;
         if (!wanted()) {
-            this._appIndicators?.disable();
+            this._removeAppIndicators();
             return;
         }
         try {
             let { AppIndicators } = await import('./appindicator/manager.js');
+            let { IndicatorOverflow } = await import('./appindicator/overflow.js');
             // Praya may have been turned off while loading.
             if (!wanted())
                 return;
             // One for as long as the shell runs, also while Praya is off.
             this._appIndicators ??= new AppIndicators(this);
             this._appIndicators.enable();
+            this._indicatorOverflow ??= new IndicatorOverflow(
+                this._servicesConfig?.appIndicatorLimit,
+                () => this._taskbar?.updateMaxWidth());
         } catch (e) {
             logError(e, 'Praya: could not show app indicators');
         }
+    }
+
+    _removeAppIndicators() {
+        this._indicatorOverflow?.destroy();
+        this._indicatorOverflow = null;
+        this._appIndicators?.disable();
     }
 
     // Apply the taskbarAvoidNotch setting: the taskbar continues on the other
@@ -2659,7 +2671,7 @@ export default class PrayaExtension extends Extension {
         this._unwatchRivals();
 
         this._isEnabled = false;
-        this._appIndicators?.disable();
+        this._removeAppIndicators();
 
         // In the reverse order of enable(): they override some of the same
         // methods, and each gives back what it found

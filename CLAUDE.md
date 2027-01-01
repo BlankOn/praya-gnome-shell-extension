@@ -132,6 +132,14 @@ that they are one shape with the panel, like the list of agents. The shape and i
 relies on private parts of GNOME's `BoxPointer` (`_reposition`, `open`,
 `close`): check those for each GNOME version.
 
+## App indicators over the limit
+
+With `appIndicatorLimit` (1 to 3, 0 shows all) **`appindicator/overflow.js`**
+hides the app indicators that came last behind an arrow. Clicking it expands
+them to its left, and they collapse after 5 seconds without use. Which ones is
+in **`appindicator/limit.js`**, tested. Hide the `container` of a button, never
+the button: its app shows and hides that, and hiding it drops its menu.
+
 ## Kancil
 
 Kancil (Praya for children, repository `kancil-gnome-shell-extension`) is

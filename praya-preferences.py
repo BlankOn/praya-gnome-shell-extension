@@ -166,6 +166,7 @@ DEFAULT_SERVICES_CONFIG = {
     'panelHeight': PANEL_HEIGHT_MIN,
     'taskbarAvoidNotch': False,
     'appIndicators': True,
+    'appIndicatorLimit': 0,
     'showDesktopButton': True,
     'workspacePreviews': True,
     'monitorWorkspaces': True,
@@ -410,6 +411,18 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._indicators_row.set_active(self._services.get('appIndicators', True))
         self._indicators_row.connect('notify::active', self._on_indicators_changed)
         panel_group.add(self._indicators_row)
+
+        self._indicator_limit_row = Adw.ComboRow(
+            title=_('Number of app indicators'),
+            subtitle=_('When there are more, an arrow next to them shows the rest.'),
+        )
+        self._indicator_limit_row.set_model(
+            Gtk.StringList.new(['1', '2', '3', _('Show all')]))
+        limit = self._services.get('appIndicatorLimit', 0)
+        self._indicator_limit_row.set_selected(limit - 1 if limit in (1, 2, 3) else 3)
+        self._indicator_limit_row.set_sensitive(self._services.get('appIndicators', True))
+        self._indicator_limit_row.connect('notify::selected', self._on_indicator_limit_changed)
+        panel_group.add(self._indicator_limit_row)
 
         self._show_desktop_row = Adw.SwitchRow(
             title=_('Show the show desktop button'),
@@ -972,6 +985,12 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
 
     def _on_indicators_changed(self, row, _pspec):
         self._services['appIndicators'] = row.get_active()
+        self._indicator_limit_row.set_sensitive(row.get_active())
+        self._save_services()
+
+    def _on_indicator_limit_changed(self, row, _pspec):
+        selected = row.get_selected()
+        self._services['appIndicatorLimit'] = selected + 1 if selected < 3 else 0
         self._save_services()
 
     def _on_show_desktop_changed(self, row, _pspec):
