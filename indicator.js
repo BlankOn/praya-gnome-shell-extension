@@ -20,7 +20,7 @@ import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.j
 
 import { _ } from './translations.js';
 import { ChatbotSettings, PrayaChatbotPanel } from './chatbot.js';
-import { connectClickHandler, enableTouchScroll } from './touch-helper.js';
+import { connectClickHandler, enableTouchScroll, lockHorizontalScroll } from './touch-helper.js';
 import { SearchProviders } from './searchProviders.js';
 import { queryTerms, flattenSections, rankAppMatches } from './searchResults.js';
 import {
@@ -1442,6 +1442,7 @@ class PrayaIndicator extends PanelMenu.Button {
         // Use sliding container height which already accounts for bottom section
         let containerHeight = this._slidingContainer ? this._slidingContainer.height : 400;
         scrollView.set_size(this._getEffectivePanelWidth(), height || containerHeight);
+        lockHorizontalScroll(scrollView);
         enableTouchScroll(scrollView);
         return scrollView;
     }
@@ -1847,6 +1848,7 @@ class PrayaIndicator extends PanelMenu.Button {
             x_expand: true,
             y_expand: true,
         });
+        lockHorizontalScroll(scrollView);
         enableTouchScroll(scrollView);
 
         let menuBox = new St.BoxLayout({
@@ -2531,6 +2533,7 @@ class PrayaIndicator extends PanelMenu.Button {
             x_expand: true,
             y_expand: true,
         });
+        lockHorizontalScroll(scrollView);
         enableTouchScroll(scrollView);
         scrollView.set_size(this._getEffectivePanelWidth(), containerHeight);
 
@@ -3083,7 +3086,9 @@ class PrayaIndicator extends PanelMenu.Button {
         let maxItemWidth = 96;
         let spacing = 4;
         let hPadding = 8; // .praya-grid-item horizontal padding (4px each side)
-        let padding = 16; // menu-box + grid-container padding
+        // menu-box (8px) and grid-container (4px) padding on each side, and
+        // the scrollbar, which takes its 8px from the contents
+        let padding = 24 + 8;
         let availableWidth = this._getEffectivePanelWidth() - padding;
 
         // The number of columns is a user preference (3 or 4). An invalid or
@@ -3098,7 +3103,7 @@ class PrayaIndicator extends PanelMenu.Button {
         // Shrink the tiles just enough that the chosen number of columns fits
         // inside the panel width. With 3 columns they keep their original size.
         let fittedWidth = Math.floor(
-            (availableWidth - (columns - 1) * spacing - columns * hPadding) / columns);
+            (availableWidth - columns * hPadding) / columns);
         let itemWidth = Math.max(1, Math.min(maxItemWidth, fittedWidth));
         this._appGridItemWidth = itemWidth;
 

@@ -96,6 +96,22 @@ export function connectClickHandler(actor, callback, options = {}) {
 }
 
 /**
+ * Keep a scroll view that scrolls vertically from moving sideways.
+ *
+ * St.ScrollView also takes sideways touchpad movement when its horizontal
+ * scrollbar is off, whenever the contents are any wider than the view.
+ *
+ * @param {St.ScrollView} scrollView - The scroll view to hold in place
+ * @returns {number} Signal handler ID, on its horizontal adjustment
+ */
+export function lockHorizontalScroll(scrollView) {
+    return scrollView.hadjustment.connect('notify::value', adjustment => {
+        if (adjustment.value !== 0)
+            adjustment.value = 0;
+    });
+}
+
+/**
  * Let a scroll view be scrolled by dragging it on a touchscreen.
  *
  * Runs in the capture phase so it sees the touch before the item under the
