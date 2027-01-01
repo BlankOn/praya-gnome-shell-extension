@@ -30,6 +30,7 @@ import { _ } from './translations.js';
 import { extensionsToDisable, rivalsOf } from './rivals.js';
 import { PrayaIndicator } from './indicator.js';
 import { PrayaTaskbar } from './taskbar.js';
+import { TaskbarSlide } from './taskbarSlide.js';
 import { OverviewPanel } from './overviewPanel.js';
 import { WorkspaceGlance } from './workspaceGlance.js';
 import { MonitorWorkspaces } from './monitorWorkspaces.js';
@@ -146,6 +147,7 @@ export default class PrayaExtension extends Extension {
         // Add taskbar to the left box, after indicator (index 1)
         this._taskbar = new PrayaTaskbar();
         Main.panel._leftBox.insert_child_at_index(this._taskbar, 1);
+        this._taskbarSlide = new TaskbarSlide(this._taskbar);
         this._applyNotch();
 
         // Icons of running apps (VPN, chat, …) in the right box
@@ -2741,6 +2743,8 @@ export default class PrayaExtension extends Extension {
             this._showDesktopOverlay = null;
         }
 
+        this._taskbarSlide?.destroy();
+        this._taskbarSlide = null;
         if (this._taskbar) {
             this._taskbar.destroy();
             this._taskbar = null;

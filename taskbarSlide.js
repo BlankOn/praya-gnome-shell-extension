@@ -1,0 +1,138 @@
+/* taskbarSlide.js
+ *
+ * Moves the taskbar along with the desktop while switching workspaces.
+ *
+ * The taskbar only has the windows of the current workspace. During a switch
+ * it is replaced by one row of buttons for each workspace, every one of them
+ * as far from its place as GNOME has moved the desktop it belongs to.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+import Clutter from 'gi://Clutter';
+import St from 'gi://St';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+// Rows are made once their workspace is this close, in workspaces. More than
+// one, so that they are ready before any of it can be seen.
+const NEARBY = 1.5;
+
+export class TaskbarSlide {
+    /**
+     * @taskbar needs to be in the panel already.
+     */
+    constructor(taskbar) {
+        this._taskbar = taskbar;
+        this._group = null;
+        this._rows = new Map();
+
+        // Takes no room itself: the rows are drawn outside of it, over the
+        // taskbar. In the same box, to get the same style from the panel.
+        this._layer = new St.Widget({
+            width: 0,
+            height: 0,
+            x_expand: false,
+            y_expand: false,
+        });
+        taskbar.get_parent().add_child(this._layer);
+
+        // GNOME puts the desktops to slide here for every animated switch,
+        // and destroys them at the end: for swipes, the keyboard, and apps on
+        // other workspaces being opened.
+        this._addedId = Main.uiGroup.connect('child-added', (_group, actor) => {
+            if (actor._workspaceGroups && actor._container &&
+                actor.index === Main.layoutManager.primaryIndex)
+                this._guard(() => this._begin(actor));
+        });
+    }
+
+    destroy() {
+        Main.uiGroup.disconnect(this._addedId);
+        this._end();
+        this._layer.destroy();
+    }
+
+    // An error here must not leave GNOME in the middle of a switch, or the
+    // panel without its taskbar
+    _guard(callback) {
+        try {
+            callback();
+        } catch (e) {
+            logError(e, 'Praya: could not slide the taskbar');
+            this._end();
+        }
+    }
+
+    _begin(group) {
+        this._end();
+        if (!this._taskbar.mapped)
+            return;
+
+        this._group = group;
+        this._groupIds = [
+            group.connect('notify::progress', () => this._guard(() => this._move())),
+            group.connect('destroy', () => {
+                this._groupIds = [];
+                this._guard(() => this._finish());
+            }),
+        ];
+
+        this._taskbar.prepareSlide();
+        this._move();
+        this._taskbar.opacity = 0;
+    }
+
+    _move() {
+        let { _container: container, _workspaceGroups: desktops, baseDistance } = this._group;
+        let bar = this._placeLayer();
+        let rtl = this._taskbar.get_text_direction() === Clutter.TextDirection.RTL;
+        for (let desktop of desktops) {
+            let x = container.x + desktop.x;
+            let y = container.y + desktop.y;
+            let row = this._rows.get(desktop);
+            if (!row && Math.hypot(x, y) < baseDistance * NEARBY) {
+                row = this._taskbar.createRow(desktop.workspace);
+                this._rows.set(desktop, row);
+                row.height = bar.get_height();
+                this._layer.add_child(row);
+                row.settle();
+            }
+            // Rows start at the same edge as the taskbar
+            row?.set({
+                translation_x: x + (rtl ? bar.get_width() - row.width : 0),
+                translation_y: y,
+            });
+        }
+    }
+
+    // Keep the layer over the taskbar, and within its part of the panel. Not
+    // done when they get another place, as nothing can be moved by then.
+    _placeLayer() {
+        let bar = this._taskbar.get_allocation_box();
+        let layer = this._layer.get_allocation_box();
+        this._layer.translation_x = bar.x1 - layer.x1;
+        this._layer.translation_y = bar.y1 - layer.y1;
+
+        let width = bar.get_width();
+        let room = Math.max(width, this._taskbar.maxWidth);
+        let rtl = this._taskbar.get_text_direction() === Clutter.TextDirection.RTL;
+        this._layer.set_clip(rtl ? width - room : 0, 0, room, bar.get_height());
+        return bar;
+    }
+
+    // The taskbar has the windows of the new workspace by now
+    _finish() {
+        this._taskbar.settle();
+        this._end();
+    }
+
+    _end() {
+        this._groupIds?.forEach(id => this._group.disconnect(id));
+        this._groupIds = null;
+        this._group = null;
+
+        this._rows.forEach(row => row.destroy());
+        this._rows.clear();
+        this._taskbar.opacity = 255;
+    }
+}
