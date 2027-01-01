@@ -96,9 +96,9 @@ the same source via `debian/install-extension.sh`.
   per-user copy, which GNOME Shell prefers over the system one. The next
   package upgrade overwrites these files.
 
-## Coding agents in the panel
+## AI agents in the panel
 
-The pill in the panel that shows running coding agents. Praya only listens:
+The pill in the panel that shows running AI agents. Praya only listens:
 questions are answered in the agent's own window, never in the panel.
 
 - **`agentList.js`**: pure state and ordering, tested by `agentList.test.js`.

@@ -1,6 +1,6 @@
 /* agentList.js
  *
- * Pure state of the coding agents shown in the panel (see agentPill.js).
+ * Pure state of the AI agents shown in the panel (see agentPill.js).
  *
  * Agents report themselves over D-Bus (agentService.js); nothing here knows
  * which agent it is. This module deliberately has no `gi://…` imports so it

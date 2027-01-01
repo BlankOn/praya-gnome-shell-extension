@@ -236,7 +236,7 @@ export default class PrayaExtension extends Extension {
         // Move date/time to the right (left of quick settings)
         this._moveDateTimeToRight();
 
-        // Coding agents, left of everything else on the right. The service may
+        // AI agents, left of everything else on the right. The service may
         // still be there from before the screen was locked (see disable()).
         this._agentService ??= new AgentService();
         this._agentPill = new AgentPill(this._agentService,

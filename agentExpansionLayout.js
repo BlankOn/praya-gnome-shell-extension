@@ -1,6 +1,6 @@
 /* agentExpansionLayout.js
  *
- * Pure geometry of the top bar expanding into the list of coding agents (see
+ * Pure geometry of the top bar expanding into the list of AI agents (see
  * agentExpansion.js) or a menu (barMenu.js). This module deliberately has no `gi://…` imports so it
  * can be unit tested with plain Node.
  *

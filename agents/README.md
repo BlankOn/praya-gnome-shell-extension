@@ -1,9 +1,10 @@
-# Coding agents in the Praya panel
+# AI agents in the Praya panel
 
-Praya shows running coding agents as one pill in the panel: the agent that
+Praya shows running AI agents as one pill in the panel: the agent that
 needs you most, and a status icon for each. When none needs you, it shows each
-in turn. The icon of one that is done stays until you remove it from the list. Clicking it opens the window the agent runs in, or with several agents
-expands the top bar into a list of all of them. Agents that are done stay in
+in turn. The icon of one that is done stays until you remove it from the list.
+Clicking the pill expands the top bar into a list of all of them, and clicking
+an agent there opens the window it runs in. Agents that are done stay in
 the list until you remove them with ×, or their session ends.
 
 The list is still there after you log out and in again. Agents that were

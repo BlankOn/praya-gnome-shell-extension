@@ -518,7 +518,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
             ('showDesktopHoverActivate',    _('Show Desktop')),
             ('calendarHoverActivate',       _('Calendar')),
             ('quickAccessHoverActivate',    _('Quick Access')),
-            ('agentsHoverActivate',         _('Coding agents')),
+            ('agentsHoverActivate',         _('AI Agents')),
         ]
         self._hover_rows = {}
         for key, label in hover_keys:

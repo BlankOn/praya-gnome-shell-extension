@@ -425,8 +425,8 @@ msgid "Quick Access"
 msgstr "Akses Cepat"
 
 #: praya-preferences.py
-msgid "Coding agents"
-msgstr "Agen koding"
+msgid "AI Agents"
+msgstr "Agen AI"
 
 #: praya-preferences.py:523
 msgid "Performance"

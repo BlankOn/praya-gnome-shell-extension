@@ -1,6 +1,6 @@
 /* agentService.js
  *
- * The D-Bus service coding agents report to:
+ * The D-Bus service AI agents report to:
  *
  *   id.blankonlinux.Praya.Agents  /id/blankonlinux/Praya/Agents
  *   Update(s id, a{sv} properties), Remove(s id)

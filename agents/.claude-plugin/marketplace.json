@@ -1,6 +1,6 @@
 {
   "name": "praya",
-  "description": "Connect coding agents to the Praya desktop",
+  "description": "Connect AI agents to the Praya desktop",
   "owner": { "name": "BlankOn Linux" },
   "plugins": [
     {

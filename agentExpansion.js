@@ -1,6 +1,6 @@
 /* agentExpansion.js
  *
- * The top bar growing into the list of coding agents, like the notch of a
+ * The top bar growing into the list of AI agents, like the notch of a
  * MacBook: one shape with the panel, in its colour, without a gap or arrow.
  *
  * It opens in two ways. peek() only shows it, for while the pointer is there.

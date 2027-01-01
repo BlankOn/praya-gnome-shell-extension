@@ -1,8 +1,8 @@
 /* agentPill.js
  *
- * The pill in the panel that shows the coding agent that needs the user
+ * The pill in the panel that shows the AI agent that needs the user
  * most, or each in turn when none does, and the list of all of them
- * (agentExpansion.js). Clicking an agent opens the app it runs in; questions
+ * (agentExpansion.js). Clicking an agent in the list opens the app it runs in; questions
  * are answered there, never in the panel.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -268,11 +268,8 @@ class PrayaAgentPill extends St.Button {
     _onClicked() {
         this._stopHover();
         const visible = visibleAgents(this._service.agents);
-        // One that has ended can be removed in the list
-        if (visible.length > 1 || visible.some(hasEnded))
+        if (visible.length)
             this._toggleList(visible);
-        else if (visible.length)
-            this._open(visible[0]);
     }
 
     _open(agent) {
