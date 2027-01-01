@@ -307,6 +307,11 @@ class PrayaTaskbar extends St.BoxLayout {
         return Clutter.EVENT_STOP;
     }
 
+    // For panel items that change size by themselves
+    updateMaxWidth() {
+        this._updateMaxWidth();
+    }
+
     // Cap the taskbar width at the space the other panel items leave free, so
     // that the buttons scroll instead of overlapping them
     _updateMaxWidth() {

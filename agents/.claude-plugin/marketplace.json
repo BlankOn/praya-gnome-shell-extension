@@ -1,0 +1,12 @@
+{
+  "name": "praya",
+  "description": "Connect coding agents to the Praya desktop",
+  "owner": { "name": "BlankOn Linux" },
+  "plugins": [
+    {
+      "name": "praya-agents",
+      "source": "./claude-code",
+      "description": "Show Claude Code sessions in the Praya panel"
+    }
+  ]
+}

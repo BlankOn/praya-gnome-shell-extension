@@ -96,6 +96,24 @@ the same source via `debian/install-extension.sh`.
   per-user copy, which GNOME Shell prefers over the system one. The next
   package upgrade overwrites these files.
 
+## Coding agents in the panel
+
+The pill in the panel that shows running coding agents. Praya only listens:
+questions are answered in the agent's own window, never in the panel.
+
+- **`agentList.js`**: pure state and ordering, tested by `agentList.test.js`.
+- **`agentService.js`**: the D-Bus service agents report to, and finding their
+  window. It stays alive while the screen is locked, when GNOME turns
+  extensions off.
+- **`agentPill.js`**: the pill and its list. The pill is visible while sharing
+  the screen, so it never shows the text of a question.
+- **`agents/`**: the Claude Code plugin and the D-Bus API (`agents/README.md`),
+  tested by `test_praya_agent_hook.py`. The hook must never print anything or
+  fail, as that could change what Claude does.
+
+Icons in `assets/agent-*-symbolic.svg` must be filled shapes: GNOME recolours
+symbolic icons by their fill, which turns outlines drawn with a stroke solid.
+
 ## Kancil
 
 Kancil (Praya for children, repository `kancil-gnome-shell-extension`) is

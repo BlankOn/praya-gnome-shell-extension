@@ -1,0 +1,7 @@
+{
+  "name": "praya-agents",
+  "version": "1.0.0",
+  "description": "Show Claude Code sessions in the Praya panel",
+  "license": "GPL-2.0-or-later",
+  "author": { "name": "BlankOn Linux" }
+}

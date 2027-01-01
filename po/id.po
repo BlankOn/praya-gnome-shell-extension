@@ -620,6 +620,110 @@ msgstr "D-Bus tidak tersedia"
 msgid "Service unavailable"
 msgstr "Layanan tidak tersedia"
 
+#: agentPill.js
+msgid "editing %s"
+msgstr "menyunting %s"
+
+#: agentPill.js
+msgid "editing files"
+msgstr "menyunting berkas"
+
+#: agentPill.js
+msgid "reading %s"
+msgstr "membaca %s"
+
+#: agentPill.js
+msgid "reading files"
+msgstr "membaca berkas"
+
+#: agentPill.js
+msgid "running a command"
+msgstr "menjalankan perintah"
+
+#: agentPill.js
+msgid "searching %s"
+msgstr "mencari di %s"
+
+#: agentPill.js
+msgid "searching"
+msgstr "mencari"
+
+#: agentPill.js
+msgid "browsing %s"
+msgstr "menelusuri %s"
+
+#: agentPill.js
+msgid "browsing the web"
+msgstr "menelusuri web"
+
+#: agentPill.js
+msgid "delegating: %s"
+msgstr "mendelegasikan: %s"
+
+#: agentPill.js
+msgid "delegating"
+msgstr "mendelegasikan"
+
+#: agentPill.js
+msgid "working"
+msgstr "bekerja"
+
+#: agentPill.js
+msgid "%s needs your permission"
+msgstr "%s butuh izin Anda"
+
+#: agentPill.js
+msgid "%s has a plan for you"
+msgstr "%s punya rencana untuk Anda"
+
+#: agentPill.js
+msgid "%s has a question"
+msgstr "%s punya pertanyaan"
+
+#: agentPill.js
+msgid "%s stopped with an error"
+msgstr "%s berhenti karena galat"
+
+#: agentPill.js
+msgid "%s: done"
+msgstr "%s: selesai"
+
+#: agentPill.js
+msgid "needs your permission"
+msgstr "butuh izin Anda"
+
+#: agentPill.js
+msgid "has a plan for you"
+msgstr "punya rencana untuk Anda"
+
+#: agentPill.js
+msgid "has a question"
+msgstr "punya pertanyaan"
+
+#: agentPill.js
+msgid "stopped with an error"
+msgstr "berhenti karena galat"
+
+#: agentPill.js
+msgid "done"
+msgstr "selesai"
+
+#: agentPill.js
+msgid "%d min"
+msgstr "%d mnt"
+
+#: agentPill.js
+msgid "%d h"
+msgstr "%d jam"
+
+#: agentPill.js
+msgid "Show all agents"
+msgstr "Tampilkan semua agen"
+
+#: agentPill.js
+msgid "Praya could not find the window this agent runs in."
+msgstr "Praya tidak menemukan jendela tempat agen ini berjalan."
+
 #~ msgid "Icon size"
 #~ msgstr "Ukuran ikon"
 

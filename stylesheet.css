@@ -609,3 +609,78 @@
     border: 3px solid -st-accent-color;
     border-radius: 8px;
 }
+
+/* Coding agents: the pill in the panel and its list (agentPill.js) */
+.praya-agent-pill {
+    background-color: rgba(255, 255, 255, 0.15);
+    border-radius: 14px;
+    margin: 0 6px;
+    color: #ffffff;
+}
+
+.praya-agent-pill:ask {
+    background-color: #633806;
+    color: #faeeda;
+}
+
+.praya-agent-pill-main,
+.praya-agent-pill-more {
+    min-height: 24px;
+    padding: 0 10px;
+    border-radius: 14px;
+    background-color: transparent;
+    color: inherit;
+    font-size: 0.9em;
+    font-weight: normal;
+    transition: background-color 150ms;
+}
+
+.praya-agent-pill-main:hover,
+.praya-agent-pill-more:hover,
+.praya-agent-pill-main:focus,
+.praya-agent-pill-more:focus {
+    background-color: rgba(255, 255, 255, 0.15);
+}
+
+.praya-agent-pill-content {
+    spacing: 6px;
+}
+
+.praya-agent-pill-label {
+    max-width: 260px;
+}
+
+.praya-agent-icon-running {
+    color: #85b7eb;
+}
+
+.praya-agent-icon-done {
+    color: #97c459;
+}
+
+.praya-agent-icon-error {
+    color: #f09595;
+}
+
+.praya-agent-list {
+    width: 420px;
+}
+
+.praya-agent-row {
+    spacing: 10px;
+}
+
+.praya-agent-row-ask {
+    background-color: #633806;
+    color: #faeeda;
+}
+
+.praya-agent-row-ask:hover,
+.praya-agent-row-ask:focus {
+    background-color: #854f0b;
+    color: #faeeda;
+}
+
+.praya-agent-row-detail {
+    font-size: 0.9em;
+}

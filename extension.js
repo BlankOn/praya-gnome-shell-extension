@@ -39,6 +39,8 @@ import { findNotch } from './notchMonitor.js';
 import { panelHeightCss, withPanelStyle } from './panelHeight.js';
 import { repairLeftoverPortal } from './sessionRepair.js';
 import { connectClickHandler } from './touch-helper.js';
+import { AgentService } from './agentService.js';
+import { AgentPill } from './agentPill.js';
 import {
     POWER_INDICATOR_RETRY_MS,
     POWER_INDICATOR_MAX_RETRIES,
@@ -231,6 +233,13 @@ export default class PrayaExtension extends Extension {
 
         // Move date/time to the right (left of quick settings)
         this._moveDateTimeToRight();
+
+        // Coding agents, left of everything else on the right. The service may
+        // still be there from before the screen was locked (see disable()).
+        this._agentService ??= new AgentService();
+        this._agentPill = new AgentPill(this._agentService,
+            `${this.path}/assets`, () => this._taskbar?.updateMaxWidth());
+        Main.panel._rightBox.insert_child_at_index(this._agentPill, 0);
 
         // Setup hover trigger for quick settings
         this._setupQuickSettingsHover();
@@ -2741,6 +2750,15 @@ export default class PrayaExtension extends Extension {
             this._showDesktopHoverArea = null;
             this._showDesktopButton = null;
             this._showDesktopOverlay = null;
+        }
+
+        this._agentPill?.destroy();
+        this._agentPill = null;
+        // GNOME also turns extensions off while the screen is locked. Agents
+        // go on working then, so keep listening to them.
+        if (!Main.sessionMode.isLocked) {
+            this._agentService?.destroy();
+            this._agentService = null;
         }
 
         this._taskbarSlide?.destroy();
