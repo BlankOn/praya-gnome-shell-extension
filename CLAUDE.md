@@ -214,9 +214,12 @@ and the left Super key always open the menu.
 The provider "Claude Code" (experimental) is no server: the chat runs the
 `claude` command of the user (`_askClaudeCode()` in `chatbot.js`), which
 answers with the sign-in it has. Praya never sees that sign-in. Claude Code
-gets none of its own tools: those of the chat are described to it, it answers
-which to call (`buildCliRequest()`, `parseCliResponse()`, tested), and the chat
-runs them as for any provider. Images do not go through. Whether Anthropic
+gets none of its own tools. It only uses tools it has as functions, so the chat
+starts the MCP server **`agents/praya-chat/praya-chat-tools.py`** with it
+(tested by `test_praya_chat_tools.py`), which lists the tools of the chat and
+runs none: it writes each call down, and the chat runs them as for any
+provider (`buildCliRequest()`, `parseCliCalls()`, `parseCliResponse()`,
+tested). Images do not go through. Whether Anthropic
 allows this with a subscription is not settled: ask before it is released as
 more than an experiment.
 

@@ -25,6 +25,9 @@ import {
     isConfigured as isChatbotConfigured,
     buildRequest,
     buildCliRequest,
+    cliMcpConfig,
+    cliTools,
+    parseCliCalls,
     parseCliResponse,
     PROTOCOL_CLAUDE_CODE,
     buildSearchRequest,
@@ -47,6 +50,31 @@ import {
 // endpoint does not leave the typing indicator running forever.
 // Replies come all at once, so a long one takes a while.
 const REQUEST_TIMEOUT_SECONDS = 300;
+
+// The MCP server that gives Claude Code the tools of the chat
+const CHAT_TOOLS_SERVER = GLib.build_filenamev([
+    GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]),
+    'agents', 'praya-chat', 'praya-chat-tools.py']);
+
+// A file that only the user can read
+function writePrivate(path, text) {
+    GLib.file_set_contents_full(path, new TextEncoder().encode(text),
+        GLib.FileSetContentsFlags.NONE, 0o600);
+}
+
+// A folder made for one request, and the files in it
+function removeFolder(folder) {
+    try {
+        let dir = GLib.Dir.open(folder, 0);
+        let name;
+        while ((name = dir.read_name()) !== null)
+            GLib.unlink(GLib.build_filenamev([folder, name]));
+        dir.close();
+        GLib.rmdir(folder);
+    } catch (_e) {
+        // Left in the temporary folder
+    }
+}
 
 /** @returns {string|null} the `claude` command: the shell may not have its folder in PATH */
 export function findClaudeCode() {
@@ -265,8 +293,24 @@ export class ChatbotAPI {
         let proc;
         let timeout = 0;
         let forget = () => {};
+        let clean = () => {};
         try {
-            let {args, input} = buildCliRequest(model, messages, options);
+            // Claude Code only uses tools it has as functions: a server that
+            // lists those of the chat, and writes down which it calls
+            let work = null;
+            let callsFile = null;
+            let mcpConfig = '';
+            if (options.tools?.length) {
+                work = GLib.dir_make_tmp('praya-chat-XXXXXX');
+                clean = () => removeFolder(work);
+                let toolsFile = GLib.build_filenamev([work, 'tools.json']);
+                callsFile = GLib.build_filenamev([work, 'calls.jsonl']);
+                mcpConfig = GLib.build_filenamev([work, 'mcp.json']);
+                writePrivate(toolsFile, JSON.stringify(cliTools(options.tools)));
+                writePrivate(mcpConfig, JSON.stringify(
+                    cliMcpConfig(CHAT_TOOLS_SERVER, toolsFile, callsFile)));
+            }
+            let {args, input} = buildCliRequest(model, messages, {...options, mcpConfig});
             let launcher = new Gio.SubprocessLauncher({
                 flags: Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE |
                     Gio.SubprocessFlags.STDERR_PIPE,
@@ -295,11 +339,17 @@ export class ChatbotAPI {
                     }
                 });
             });
-            return parseCliResponse(proc.get_successful(), stdout ?? '', stderr ?? '', model);
+            let calls = [];
+            if (callsFile && GLib.file_test(callsFile, GLib.FileTest.EXISTS)) {
+                let [, bytes] = GLib.file_get_contents(callsFile);
+                calls = parseCliCalls(new TextDecoder().decode(bytes));
+            }
+            return parseCliResponse(proc.get_successful(), stdout ?? '', stderr ?? '', model, calls);
         } catch (e) {
             return {content: null, error: e.message};
         } finally {
             forget();
+            clean();
             if (timeout)
                 GLib.source_remove(timeout);
         }
