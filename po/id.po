@@ -987,6 +987,12 @@ msgstr "Terpasang, untuk sesi baru"
 msgid "Could not install"
 msgstr "Tidak dapat memasang"
 
+msgid "Image not found"
+msgstr "Gambar tidak ditemukan"
+
+msgid "Open %s in the web browser"
+msgstr "Buka %s di peramban web"
+
 #~ msgid "Icon size"
 #~ msgstr "Ukuran ikon"
 

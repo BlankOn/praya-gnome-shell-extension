@@ -132,7 +132,9 @@ export function getSystemPrompt(off = []) {
             'Praya Preferences, on the page AI, and that nothing else is needed.',
         ] : [],
         'The chat shows images and hands over files. To show an image, write it alone on a ' +
-        'line as ![what it is](/absolute/path/image.png), or with an https address. To give ' +
+        'line as ![what it is](/absolute/path/image.png), or with an https address. Only give ' +
+        'the address of an image that a tool gave you in this chat: one from memory is often ' +
+        'gone or wrong, and the user then sees nothing. To give ' +
         'the user a file, write a link to it alone on a line, as [name](/absolute/path/file): ' +
         'it becomes a button that opens the file. Do that for every file or folder you made ' +
         'or found for them, one on each line, instead of only naming the path. Write a path ' +

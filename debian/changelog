@@ -9,7 +9,8 @@ praya-gnome-shell-extension (0.1.59-1) sinambung; urgency=medium
     right Alt and Ctrl also work in layouts that call them something else.
   * Experimental AI provider "Claude Code", which asks the claude command of
     the user instead of a server.
-  * Search: Enter on a typed website address opens it in the browser.
+  * Search: a typed website address is offered first, to open in the browser.
+  * AI chat: images of servers that refuse a client without a name are shown.
   * Next Gen Praya Preview: menus that grow out of the top bar, a floating
     panel in two pieces beside the notch and a Macbook page.
   * Limit how many app indicators the panel shows.

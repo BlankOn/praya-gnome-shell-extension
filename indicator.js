@@ -2628,20 +2628,20 @@ class PrayaIndicator extends PanelMenu.Button {
         if (searchText === '')
             return;
 
-        // Applications are shown first, so Enter launches the same entry the
-        // results list shows first.
+        // The address of a website is the first row of the list, so Enter
+        // opens it, whatever else has that text in it (an app, contacts with
+        // that mail domain, files...)
+        let address = typedAddress(searchText);
+        if (address) {
+            this._openUrl(address);
+            return;
+        }
+
+        // Then applications, as in the list
         let matchedApps = this._getMatchedApps(searchText);
         if (matchedApps.length > 0) {
             this._launchAppFromData(matchedApps[0]);
             this._hidePanel();
-            return;
-        }
-
-        // The address of a website is opened, whatever else has that text
-        // in it (contacts with that mail domain, files...)
-        let address = typedAddress(searchText);
-        if (address) {
-            this._openUrl(address);
             return;
         }
 
@@ -2707,6 +2707,14 @@ class PrayaIndicator extends PanelMenu.Button {
         });
 
         let navItems = [];
+
+        // What was typed is the address of a website: opening it comes first
+        let address = typedAddress(query);
+        if (address) {
+            let addressItem = this._createWebSearchItem(query, address);
+            menuBox.add_child(addressItem);
+            navItems.push(addressItem);
+        }
 
         // Applications come from Praya itself, so pinning, the context menu
         // and the grid/list layout all keep working.
@@ -2920,7 +2928,8 @@ class PrayaIndicator extends PanelMenu.Button {
     }
 
     // A result row that hands the query to the user's browser / search engine.
-    _createWebSearchItem(query) {
+    // With @address it opens that website instead.
+    _createWebSearchItem(query, address = null) {
         let item = new St.BoxLayout({
             style_class: 'praya-menu-item',
             reactive: true,
@@ -2936,7 +2945,9 @@ class PrayaIndicator extends PanelMenu.Button {
         }));
 
         let label = new St.Label({
-            text: _('Search the web for “%s”').replace('%s', query),
+            text: address
+                ? _('Open %s in the web browser').replace('%s', query.trim())
+                : _('Search the web for “%s”').replace('%s', query),
             style_class: 'praya-menu-item-label',
             y_align: Clutter.ActorAlign.CENTER,
             x_expand: true,
@@ -2946,7 +2957,10 @@ class PrayaIndicator extends PanelMenu.Button {
 
         item._hasChildren = false;
         item._activateCallback = () => {
-            this._openWebSearch(query);
+            if (address)
+                this._openUrl(address);
+            else
+                this._openWebSearch(query);
         };
         connectClickHandler(item, () => {
             item._activateCallback();

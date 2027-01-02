@@ -14,7 +14,8 @@ import {
 import { chatKey } from './chatVoice.js';
 import Soup from 'gi://Soup?version=3.0';
 
-import { CHATBOT_SETTINGS_FILE } from './constants.js';
+import { CHATBOT_SETTINGS_FILE, VERSION } from './constants.js';
+import { _ } from './translations.js';
 import { parseChats, removeChat, saveChat, serializeChats } from './chatHistory.js';
 import {
     PROVIDERS,
@@ -599,7 +600,11 @@ export class ChatImages {
     async download(url) {
         if (!/^https?:\/\//.test(url))
             throw new Error('Not an address on the internet');
-        let session = new Soup.Session({timeout: REQUEST_TIMEOUT_SECONDS});
+        // Named: some servers (Wikimedia) refuse a client without a name
+        let session = new Soup.Session({
+            timeout: REQUEST_TIMEOUT_SECONDS,
+            user_agent: `Praya/${VERSION}`,
+        });
         let message = Soup.Message.new('GET', url);
         if (!message)
             throw new Error('Not an address');
@@ -612,6 +617,8 @@ export class ChatImages {
                 }
             });
         });
+        if (message.get_status() === 404 || message.get_status() === 410)
+            throw new Error(_('Image not found'));
         if (message.get_status() !== 200)
             throw new Error(`HTTP ${message.get_status()}`);
         let data = bytes.get_data() ?? new Uint8Array();

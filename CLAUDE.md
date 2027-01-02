@@ -208,7 +208,8 @@ and the left Super key always open the menu.
   sent. In an answer `![..](path)` alone on a line is shown as the image, and
   `[..](path)` alone on a line as a button that opens the file. An image on
   the internet is fetched only when the user clicks: its address could carry
-  what should stay on the computer.
+  what should stay on the computer. The request names Praya as the client, as
+  some servers refuse one without a name.
 
 The provider "Claude Code" (experimental) is no server: the chat runs the
 `claude` command of the user (`_askClaudeCode()` in `chatbot.js`), which
