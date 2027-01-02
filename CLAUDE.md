@@ -138,9 +138,12 @@ without a restart.
 
 **`barMenu.js`** changes how the menus in GNOME's panel (quick settings, the
 calendar, app indicators, other extensions) are placed, drawn and animated, so
-that they are one shape with the panel, like the list of agents. The shape and its timing are in **`notchShape.js`**. It
-relies on private parts of GNOME's `BoxPointer` (`_reposition`, `open`,
-`close`): check those for each GNOME version.
+that they are one shape with the panel, like the list of agents. The taskbar
+uses it for its right-click and group menus. The shape and its timing are in
+**`notchShape.js`**: its corners start almost circular and become less round as
+it opens (`openingRadius()`), and `contentInsets()` keeps the content inside
+them. It relies on private parts of GNOME's `BoxPointer` (`_reposition`,
+`open`, `close`): check those for each GNOME version.
 
 **`menuNotch.js`** does the same for the Praya menu. It is then only as tall
 as its content (`_fitPanelHeight()` in `indicator.js`, calculated in
@@ -152,7 +155,8 @@ With `taskbarAvoidNotch` and `floatingPanel` the panel is in two pieces beside
 the notch, with the round corners of the display. **`splitPanel.js`** draws
 them behind the panel, whose own background is transparent then: use
 `getPanelColor()` for its colour. A menu that would reach past a round end of the
-panel is put in line with it (`joinPanelEnds()`). Look nothing up about the layout while
+panel, or leave a thin gap to the edge of the screen, is put in line with it
+(`joinPanelEnds()`). Look nothing up about the layout while
 drawing, as that crashed the shell.
 
 The real notch and corners are a little smaller than the system says

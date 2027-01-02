@@ -16,6 +16,7 @@ import Pango from 'gi://Pango';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
+import { BarMenu } from './barMenu.js';
 import { connectClickHandler, enableTouchScroll } from './touch-helper.js';
 import { hiddenWindows } from './monitorRows.js';
 import { fitAroundNotch, mirrorNotch, placeAtNotch, splitAtNotch } from './notch.js';
@@ -146,6 +147,7 @@ class PrayaTaskbar extends St.BoxLayout {
         // Right-click context menu
         this._menuManager = new PopupMenu.PopupMenuManager(this);
         this._contextMenu = null;
+        this._notchStyle = false;
         this._updatePending = false;
 
         if (original) {
@@ -1153,8 +1155,14 @@ class PrayaTaskbar extends St.BoxLayout {
         menu.actor.hide();
         this._menuManager.addMenu(menu);
         this._contextMenu = menu;
+        if (this._notchStyle) {
+            let barMenu = new BarMenu(button, menu);
+            menu.connect('destroy', () => barMenu.forget());
+        }
 
-        menu.connect('open-state-changed', (m, isOpen) => {
+        // In the notch style it shrinks back into the panel first
+        let closed = this._notchStyle ? 'menu-closed' : 'open-state-changed';
+        menu.connect(closed, (m, isOpen) => {
             if (!isOpen) {
                 // Destroy after the activated item's callback has run
                 GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
@@ -1227,6 +1235,15 @@ class PrayaTaskbar extends St.BoxLayout {
         }
 
         menu.open();
+    }
+
+    // "Next Gen Praya Preview": the menus grow out of the panel
+    setNotchStyle(enabled) {
+        if (this._notchStyle === enabled) {
+            return;
+        }
+        this._destroyContextMenu();
+        this._notchStyle = enabled;
     }
 
     _destroyContextMenu() {

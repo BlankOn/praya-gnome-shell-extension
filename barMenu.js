@@ -2,7 +2,7 @@
  *
  * Makes the menus in GNOME's panel (quick settings, the calendar, those of
  * app indicators and other extensions) grow out of the top bar instead of
- * popping up below it.
+ * popping up below it. The taskbar does the same with its own (taskbar.js).
  *
  * The menu stays GNOME's own. Only its BoxPointer, which places, draws and
  * animates it, is changed: it touches the panel, has no background, and
@@ -16,7 +16,9 @@ import St from 'gi://St';
 import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import { expansionRect, joinPanelEnds, withFlares } from './agentExpansionLayout.js';
+import {
+    contentInsets, expansionRect, flareWidths, joinPanelEnds, withFlares,
+} from './agentExpansionLayout.js';
 import {
     FLARE, animateClose, animateOpen, contentOpacity, createProgress, drawNotch, panelOverlap,
 } from './notchShape.js';
@@ -69,21 +71,28 @@ export class BarMenus {
     }
 }
 
-class BarMenu {
-    /** @param {PanelMenu.Button} button - with the menu to change */
-    constructor(button) {
+/** One menu that grows out of the panel. */
+export class BarMenu {
+    /**
+     * @param {St.Widget} button - in the panel, that the menu belongs to
+     * @param {PopupMenu.PopupMenu} [menu] - to change
+     */
+    constructor(button, menu = button.menu) {
         this._button = button;
-        this._menu = button.menu;
-        this._pointer = button.menu._boxPointer;
+        this._menu = menu;
+        this._pointer = menu._boxPointer;
         // From joinPanelEnds()
-        this._sides = { corner: 0, rightCorner: 0 };
+        this._sides = { corner: 0, rightCorner: 0, atEdge: false, atRightEdge: false };
 
         this._shape = new St.DrawingArea({ visible: false });
         this._shape.connect('repaint', () => drawNotch(this._shape,
-            FLARE * this._scale, this._radius, this._up,
+            FLARE * this._scale, this._radius, this._progress.value, this._up,
             this._sides));
         Main.uiGroup.add_child(this._shape);
-        this._progress = createProgress(this._shape, () => this._place());
+        this._progress = createProgress(this._shape, () => {
+            this._place();
+            this._shape.queue_repaint();
+        });
 
         this._menu.close({ animate: false });
         button.add_style_class_name('praya-bar-button');
@@ -170,7 +179,7 @@ class BarMenu {
                 Math.min(box.x1, monitor.x + monitor.width - flare - width));
             const button = this._buttonRect();
             this._sides = joinPanelEnds({
-                x, width, flare, ends: getPanelEnds(button.x + button.width / 2),
+                x, width, flare, monitor, ends: getPanelEnds(button.x + button.width / 2),
             });
             const up = pointer.arrowSide === St.Side.BOTTOM;
             box.set_origin(Math.round(this._sides.x),
@@ -220,12 +229,11 @@ class BarMenu {
         const flare = FLARE * this._scale;
         const box = pointer.get_allocation_box();
         const [width, height] = box.get_size();
-        const { corner, rightCorner } = this._sides;
         const rect = expansionRect({
             pill: this._buttonRect(),
             panel: this._panelRect(),
             monitor,
-            full: withFlares({ x: box.x1, width, flare, corner, rightCorner }),
+            full: withFlares({ x: box.x1, width, flare, sides: this._sides }),
             height,
             progress: value,
         });
@@ -234,8 +242,11 @@ class BarMenu {
             this._shape.queue_repaint();
         }
         const over = panelOverlap(this._sides);
-        this._shape.set_position(rect.x, rect.y - (rect.up ? 0 : over));
-        this._shape.set_size(rect.width, rect.height + over);
+        // The curve into the edge of the monitor is beyond the menu
+        const curve = this._sides.atEdge || this._sides.atRightEdge
+            ? Math.min(flare, rect.height) : 0;
+        this._shape.set_position(rect.x, rect.y - (rect.up ? curve : over));
+        this._shape.set_size(rect.width, rect.height + curve + over);
 
         // The content comes out from behind the panel, inside the shape
         pointer.opacity = contentOpacity(value);
@@ -244,10 +255,14 @@ class BarMenu {
         if (value === 1) {
             pointer.remove_clip();
         } else {
-            const left = corner ? 0 : flare;
-            const right = rightCorner ? 0 : flare;
-            pointer.set_clip(rect.x + left - box.x1, rect.up ? 0 : -offset,
-                Math.max(0, rect.width - left - right), rect.height);
+            const { left, right } = flareWidths(flare, this._sides);
+            const inner = Math.max(0, rect.width - left - right);
+            const inset = contentInsets({
+                width: inner, height: rect.height, flare, radius: this._radius,
+                scale: this._scale, progress: value, sides: this._sides,
+            });
+            pointer.set_clip(rect.x + left + inset.left - box.x1, rect.up ? 0 : -offset,
+                Math.max(0, inner - inset.left - inset.right), rect.height);
         }
     }
 }

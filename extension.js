@@ -832,6 +832,7 @@ export default class PrayaExtension extends Extension {
         let enabled = this._isNextGen();
         this._agentPill?.setNotchStyle(enabled);
         this._indicator?.setNotchStyle(enabled);
+        this._taskbar?.setNotchStyle(enabled);
         if (enabled) {
             // All menus in the panel, except our own
             this._barMenus ??= new BarMenus(['praya-indicator']);

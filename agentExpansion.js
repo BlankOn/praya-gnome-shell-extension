@@ -14,7 +14,9 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-import { expansionRect, growsUp, joinPanelEnds, withFlares } from './agentExpansionLayout.js';
+import {
+    contentInsets, expansionRect, flareWidths, growsUp, joinPanelEnds, withFlares,
+} from './agentExpansionLayout.js';
 import {
     FLARE, animateClose, animateOpen, contentOpacity, createProgress, drawNotch, panelOverlap,
 } from './notchShape.js';
@@ -43,7 +45,7 @@ export class AgentExpansion extends PopupMenu.PopupMenuBase {
 
         // Also over the corner of the panel that it fills
         this._shape = new St.DrawingArea();
-        this._sides = { corner: 0, rightCorner: 0 };
+        this._sides = { corner: 0, rightCorner: 0, atEdge: false, atRightEdge: false };
         this._shape.connect('repaint', () => this._draw());
         this.actor.add_child(this._shape);
 
@@ -57,7 +59,10 @@ export class AgentExpansion extends PopupMenu.PopupMenuBase {
         this._clip.add_child(this._scroll);
         this.actor.add_child(this._clip);
 
-        this._progress = createProgress(this.actor, () => this._place());
+        this._progress = createProgress(this.actor, () => {
+            this._place();
+            this._shape.queue_repaint();
+        });
 
         global.focus_manager.add_group(this.actor);
         Main.uiGroup.add_child(this.actor);
@@ -168,28 +173,34 @@ export class AgentExpansion extends PopupMenu.PopupMenuBase {
         const width = this._width - 2 * flare;
         const x = Math.round(Math.max(monitor.x + flare,
             Math.min(centre - width / 2, monitor.x + monitor.width - flare - width)));
-        this._sides = joinPanelEnds({ x, width, flare, ends: getPanelEnds(centre) });
-        const { corner, rightCorner } = this._sides;
+        this._sides = joinPanelEnds({ x, width, flare, monitor, ends: getPanelEnds(centre) });
         const rect = expansionRect({
             pill: this._pill,
             panel: { y: panelY, height: Main.panel.height },
             monitor,
-            full: withFlares({ x: Math.round(this._sides.x), width, flare, corner, rightCorner }),
+            full: withFlares({ x: Math.round(this._sides.x), width, flare, sides: this._sides }),
             height: this._height,
             progress: this._progress.value,
         });
         this.actor.set_position(rect.x, rect.y);
         this.actor.set_size(rect.width, rect.height);
         const over = panelOverlap(this._sides);
-        this._shape.set_position(0, rect.up ? 0 : -over);
-        this._shape.set_size(rect.width, rect.height + over);
-        const left = corner ? 0 : flare;
-        const inner = Math.max(0, rect.width - left - (rightCorner ? 0 : flare));
-        this._clip.set_position(left, 0);
-        this._clip.set_size(inner, rect.height);
+        // The curve into the edge of the monitor is beyond the list
+        const curve = this._sides.atEdge || this._sides.atRightEdge
+            ? Math.min(flare, rect.height) : 0;
+        this._shape.set_position(0, rect.up ? -curve : -over);
+        this._shape.set_size(rect.width, rect.height + curve + over);
+        const { left, right } = flareWidths(flare, this._sides);
+        const inner = Math.max(0, rect.width - left - right);
+        const inset = contentInsets({
+            width: inner, height: rect.height, flare, radius: this._radius,
+            scale: flare / FLARE, progress: this._progress.value, sides: this._sides,
+        });
+        this._clip.set_position(left + inset.left, 0);
+        this._clip.set_size(Math.max(0, inner - inset.left - inset.right), rect.height);
         // The list stays at its full size, and comes out from behind the panel
         this._scroll.set_position(
-            Math.round((inner - this._scroll.width) / 2),
+            Math.round((inner - this._scroll.width) / 2 - inset.left),
             rect.up ? 0 : rect.height - this._height);
         this._scroll.opacity = contentOpacity(this._progress.value);
     }
@@ -197,7 +208,7 @@ export class AgentExpansion extends PopupMenu.PopupMenuBase {
     _draw() {
         const [, panelY] = Main.panel.get_transformed_position();
         const monitor = Main.layoutManager.primaryMonitor;
-        drawNotch(this._shape, this._flare, this._radius,
+        drawNotch(this._shape, this._flare, this._radius, this._progress.value,
             !!monitor && growsUp(panelY, Main.panel.height, monitor), this._sides);
     }
 }

@@ -10,6 +10,7 @@
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 
+import { flareWidths, openingRadius } from './agentExpansionLayout.js';
 import { getPanelColor } from './splitPanel.js';
 
 const OPEN_MS = 420;
@@ -53,7 +54,7 @@ export function panelOverlap({ corner = 0, rightCorner = 0 } = {}) {
 
 /** Opacity of what is inside: it shows once there is room for it. */
 export function contentOpacity(value) {
-    return Math.round(255 * Math.max(0, Math.min(1, (value - 0.3) / 0.7)));
+    return Math.round(255 * Math.max(0, Math.min(1, (value - 0.5) / 0.5)));
 }
 
 /**
@@ -62,26 +63,33 @@ export function contentOpacity(value) {
  *
  * @param {St.DrawingArea} area
  * @param {number} flare - in physical pixels, as @radius
- * @param {number} radius - of the corners away from the panel
+ * @param {number} radius - of the corners away from the panel, when it is open
+ * @param {number} progress - 0 to 1: the corners are rounder while it opens
  * @param {boolean} up - whether the panel is below it
  * @param {object} [sides] - when one of them does not curve into the panel
  * @param {boolean} [sides.atEdge] - the left one is at the edge of the monitor.
  *   The far side then curves into that edge, for which @area has to be taller by
  *   @flare
+ * @param {boolean} [sides.atRightEdge] - the same for the right one
  * @param {number} [sides.corner] - the left one is in line with the left end of
  *   the panel, which has round corners of this radius. The one next to it is
  *   filled, for which @area has to be taller by this, over the panel
  * @param {number} [sides.rightCorner] - the same for the right one
  */
-export function drawNotch(area, flare, radius, up,
-    { atEdge = false, corner = 0, rightCorner = 0 } = {}) {
+export function drawNotch(area, flare, radius, progress, up,
+    { atEdge = false, atRightEdge = false, corner = 0, rightCorner = 0 } = {}) {
     const cr = area.get_context();
     const [width, areaHeight] = area.get_surface_size();
     const over = panelOverlap({ corner, rightCorner });
     const height = areaHeight - over;
     flare = Math.min(flare, height / 2);
-    const end = atEdge ? height - flare : height;
-    radius = Math.min(radius, end - flare);
+    const end = atEdge || atRightEdge ? height - flare : height;
+    const sides = flareWidths(flare, { corner, rightCorner, atEdge, atRightEdge });
+    radius = openingRadius({
+        radius,
+        max: Math.min(end - flare, (width - sides.left - sides.right) / 2),
+        progress,
+    });
     if (up) {
         cr.translate(0, areaHeight);
         cr.scale(1, -1);
@@ -98,17 +106,24 @@ export function drawNotch(area, flare, radius, up,
         cr.lineTo(0, height);
         cr.arc(flare, height, flare, Math.PI, 1.5 * Math.PI);
     } else if (corner > 0) {
-        cr.lineTo(0, height - radius);
-        cr.arcNegative(radius, height - radius, radius, Math.PI, Math.PI / 2);
+        cr.lineTo(0, end - radius);
+        cr.arcNegative(radius, end - radius, radius, Math.PI, Math.PI / 2);
     } else {
         cr.arc(0, flare, flare, -Math.PI / 2, 0);
-        cr.lineTo(flare, height - radius);
-        cr.arcNegative(flare + radius, height - radius, radius, Math.PI, Math.PI / 2);
+        cr.lineTo(flare, end - radius);
+        cr.arcNegative(flare + radius, end - radius, radius, Math.PI, Math.PI / 2);
     }
     const right = rightCorner > 0 ? width : width - flare;
-    cr.lineTo(right - radius, end);
-    cr.arcNegative(right - radius, end - radius, radius, Math.PI / 2, 0);
-    if (rightCorner > 0) {
+    if (atRightEdge) {
+        cr.lineTo(width - flare, end);
+        cr.arc(width - flare, height, flare, 1.5 * Math.PI, 2 * Math.PI);
+    } else {
+        cr.lineTo(right - radius, end);
+        cr.arcNegative(right - radius, end - radius, radius, Math.PI / 2, 0);
+    }
+    if (atRightEdge) {
+        cr.lineTo(width, 0);
+    } else if (rightCorner > 0) {
         cr.lineTo(width, -rightCorner);
         cr.arc(width - rightCorner, -rightCorner, rightCorner - overlap, 0, Math.PI / 2);
         cr.lineTo(width - rightCorner, 0);
@@ -127,7 +142,8 @@ export function drawNotch(area, flare, radius, up,
     cr.fill();
     if (color.alpha === 255) {
         const left = corner > 0 ? corner : atEdge ? 0 : flare;
-        cr.rectangle(left, -1, width - left - (rightCorner > 0 ? rightCorner : flare), 2);
+        cr.rectangle(left, -1, width - left -
+            (rightCorner > 0 ? rightCorner : atRightEdge ? 0 : flare), 2);
         cr.fill();
     }
     cr.$dispose();

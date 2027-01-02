@@ -11,7 +11,7 @@ import Meta from 'gi://Meta';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import { expansionRect, growsUp } from './agentExpansionLayout.js';
+import { contentInsets, expansionRect, growsUp } from './agentExpansionLayout.js';
 import {
     FLARE, animateClose, animateOpen, contentOpacity, createProgress, drawNotch, panelOverlap,
 } from './notchShape.js';
@@ -68,9 +68,13 @@ export class MenuNotch {
 
         this._shape = new St.DrawingArea({ visible: false });
         this._shape.connect('repaint', () => drawNotch(this._shape,
-            FLARE * this._scale, RADIUS * this._scale, geometry.up, geometry));
+            FLARE * this._scale, RADIUS * this._scale, this._progress.value,
+            geometry.up, geometry));
         menu.get_parent().insert_child_below(this._shape, menu);
-        this._progress = createProgress(this._shape, () => this._place());
+        this._progress = createProgress(this._shape, () => {
+            this._place();
+            this._shape.queue_repaint();
+        });
 
         // Its height follows the content, its width the chat with the AI
         menu.connectObject(
@@ -159,8 +163,13 @@ export class MenuNotch {
         if (value === 1) {
             this._menu.remove_clip();
         } else {
-            this._menu.set_clip(0, up ? 0 : -offset,
-                Math.max(0, rect.width - right), rect.height);
+            const inner = Math.max(0, rect.width - right);
+            const inset = contentInsets({
+                width: inner, height: rect.height, flare: right, radius: RADIUS * this._scale,
+                scale: this._scale, progress: value, sides: this._geometry,
+            });
+            this._menu.set_clip(inset.left, up ? 0 : -offset,
+                Math.max(0, inner - inset.left - inset.right), rect.height);
         }
     }
 }
