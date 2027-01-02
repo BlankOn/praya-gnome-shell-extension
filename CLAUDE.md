@@ -128,6 +128,11 @@ questions are answered in the agent's own window, never in the panel.
   (`agents/README.md`), tested by `test_praya_agent_hook.py`. The hook must never print anything or
   fail, as that could change what Claude does.
 
+"AI Agents in the Panel" on the AI page of the preferences copies what the
+user needs to connect Claude Code and Claude Chat, with the folder as it is
+installed (`_agent_code_commands()`, `_agent_chat_config()`, tested), and
+opens `agents/README.md`. Keep it in step with that file.
+
 Icons in `assets/agent-*-symbolic.svg` must be filled shapes: GNOME recolours
 symbolic icons by their fill, which turns outlines drawn with a stroke solid.
 

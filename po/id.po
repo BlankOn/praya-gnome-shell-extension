@@ -939,6 +939,42 @@ msgstr "Opsi Bilah Tugas"
 msgid "Artificial Intelligence Providers"
 msgstr "Penyedia Kecerdasan Buatan"
 
+msgid "Default Model"
+msgstr "Model Bawaan"
+
+msgid "AI Agents in the Panel"
+msgstr "Agen AI di Panel"
+
+msgid "Run in a terminal"
+msgstr "Jalankan di terminal"
+
+msgid "Copy Commands"
+msgstr "Salin Perintah"
+
+msgid "Copy Settings"
+msgstr "Salin Setelan"
+
+msgid "Personal instructions"
+msgstr "Instruksi pribadi"
+
+msgid "Copy Instructions"
+msgstr "Salin Instruksi"
+
+msgid "Other Agents"
+msgstr "Agen Lain"
+
+msgid "Open Guide"
+msgstr "Buka Panduan"
+
+msgid "Copied"
+msgstr "Tersalin"
+
+msgid "Claude Code"
+msgstr "Claude Code"
+
+msgid "Claude Chat"
+msgstr "Claude Chat"
+
 #~ msgid "Icon size"
 #~ msgstr "Ukuran ikon"
 

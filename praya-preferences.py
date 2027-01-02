@@ -37,7 +37,7 @@ from distro import (
 from contributors import CONTRIBUTORS
 
 # -- Keep in sync with constants.js -------------------------------------------
-VERSION = '0.1.58'
+VERSION = '0.1.59'
 
 # -- Keep in sync with PROVIDERS in chatbotEndpoint.js -------------------------
 # Custom providers send requests to a user-supplied base URL and model, stored
@@ -379,6 +379,32 @@ def _provider_title(config, provider):
     """The name of ``provider`` as listed: marked when it is set up."""
     name = PROVIDERS[provider]['name']
     return f'{name} 🔑' if _is_configured(config, provider) else name
+
+
+# What makes an agent show up in the panel (agents/README.md has all of it)
+AGENTS_DIR = os.path.join(script_dir, 'agents')
+
+# For the personal instructions of Claude, so in English
+AGENT_CHAT_INSTRUCTIONS = (
+    'In chats, for longer tasks only, call the praya tool task_started first '
+    'and task_finished just before your final answer. In the same chat, '
+    'always reuse the id from the first call. Load the tools first if needed. '
+    'Do not use them in Claude Code.')
+
+
+def _agent_code_commands(folder):
+    """Return the commands that add the plugin of Claude Code."""
+    return ('claude plugin marketplace add %s\n'
+            'claude plugin install praya-agents@praya\n' % shlex.quote(folder))
+
+
+def _agent_chat_config(folder):
+    """Return the entry for "mcpServers" in claude_desktop_config.json."""
+    server = {
+        'command': '/usr/bin/python3',
+        'args': ['-I', os.path.join(folder, 'claude-chat', 'praya-agent-mcp.py')],
+    }
+    return '"praya": %s\n' % json.dumps(server, indent=2, ensure_ascii=False)
 
 
 def _can_transcribe(config):
@@ -1127,7 +1153,7 @@ class PrayaPreferencesWindow(Adw.ApplicationWindow):
         ai_group.add(self._baseurl_row)
 
         # Model combo (built-in providers)
-        self._model_row = Adw.ComboRow(title=_('Model'))
+        self._model_row = Adw.ComboRow(title=_('Default Model'))
         self._update_model_list()
         self._model_row.connect('notify::selected', self._on_model_changed)
         ai_group.add(self._model_row)
@@ -1225,6 +1251,27 @@ class PrayaPreferencesWindow(Adw.ApplicationWindow):
 
         ai_page.add(input_group)
         ai_page.add(tools_group)
+
+        # -- Showing the user's own agents in the panel --
+        agents_group = Adw.PreferencesGroup(title=_('AI Agents in the Panel'))
+        for title, subtitle, label, text in (
+                (_('Claude Code'), _('Run in a terminal'), _('Copy Commands'),
+                 _agent_code_commands(AGENTS_DIR)),
+                (_('Claude Chat'), 'claude_desktop_config.json', _('Copy Settings'),
+                 _agent_chat_config(AGENTS_DIR)),
+                (_('Claude Chat'), _('Personal instructions'), _('Copy Instructions'),
+                 AGENT_CHAT_INSTRUCTIONS)):
+            row = Adw.ActionRow(title=title, subtitle=subtitle)
+            button = Gtk.Button(label=label, valign=Gtk.Align.CENTER)
+            button.connect('clicked', self._on_agent_copy, label, text)
+            row.add_suffix(button)
+            agents_group.add(row)
+        guide_row = Adw.ActionRow(title=_('Other Agents'))
+        guide_btn = Gtk.Button(label=_('Open Guide'), valign=Gtk.Align.CENTER)
+        guide_btn.connect('clicked', self._on_agent_guide)
+        guide_row.add_suffix(guide_btn)
+        agents_group.add(guide_row)
+        ai_page.add(agents_group)
 
         page.add(posture_group)
 
@@ -1540,6 +1587,19 @@ class PrayaPreferencesWindow(Adw.ApplicationWindow):
         api_keys[self._current_provider_key()] = row.get_text()
         self._save_chatbot()
         self._refresh_providers()
+
+    def _on_agent_copy(self, button, label, text):
+        button.get_clipboard().set(text)
+        button.set_label(_('Copied'))
+
+        def restore():
+            button.set_label(label)
+            return GLib.SOURCE_REMOVE
+        GLib.timeout_add_seconds(2, restore)
+
+    def _on_agent_guide(self, _button):
+        guide = Gio.File.new_for_path(os.path.join(AGENTS_DIR, 'README.md'))
+        Gtk.FileLauncher.new(guide).launch(self, None, None)
 
     def _on_ai_key_changed(self, row, _pspec):
         self._chatbot['chatKey'] = CHAT_KEYS[row.get_selected()][0]

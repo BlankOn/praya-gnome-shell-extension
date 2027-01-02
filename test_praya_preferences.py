@@ -339,6 +339,20 @@ class ChatbotApiKeyTest(unittest.TestCase):
         self.assertNotIn('apiKey', prefs.DEFAULT_CHATBOT_CONFIG)
 
 
+    def test_agent_setup_texts(self):
+        commands = prefs._agent_code_commands('/opt/my praya/agents')
+        self.assertEqual(commands.splitlines(), [
+            "claude plugin marketplace add '/opt/my praya/agents'",
+            'claude plugin install praya-agents@praya'])
+        entry = prefs._agent_chat_config('/opt/my praya/agents')
+        parsed = json.loads('{%s}' % entry)
+        self.assertEqual(parsed['praya']['args'],
+                         ['-I', '/opt/my praya/agents/claude-chat/praya-agent-mcp.py'])
+        # What is copied is there
+        self.assertTrue(os.path.isfile(os.path.join(
+            prefs.AGENTS_DIR, 'claude-chat', 'praya-agent-mcp.py')))
+        self.assertTrue(os.path.isfile(os.path.join(prefs.AGENTS_DIR, 'README.md')))
+
     def test_retired_model_is_replaced(self):
         migrated = prefs._migrate_chatbot_config(
             {'provider': 'anthropic', 'model': 'claude-sonnet-4-20250514'})
