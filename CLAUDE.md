@@ -201,7 +201,9 @@ and the left Super key always open the menu.
 
 The model is chosen in the bar of the input (`chooseModel()`), which writes
 `chatbot.json`: among those of every provider that is set up
-(`modelChoices()`), as each provider keeps its own key. The voice input is
+(`modelChoices()`), as each provider keeps its own key. When a provider
+retires a model, replace it in `PROVIDERS` (also in `praya-preferences.py`)
+and add it to `RETIRED_MODELS` in both, so that a kept choice moves on. The voice input is
 locked in the preferences while OpenAI has no key (`canTranscribe()`). A part of an answer can be selected and copied, with the popup
 or Ctrl+C.
 

@@ -49,7 +49,7 @@ export class ChatbotSettings {
     constructor() {
         this._settings = {
             provider: 'anthropic',
-            model: 'claude-sonnet-4-20250514',
+            model: 'claude-sonnet-5-6',
             apiKeys: {}
         };
         this._load();

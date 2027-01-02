@@ -46,7 +46,7 @@ PROVIDERS = {
     'anthropic': {
         'name': 'Anthropic',
         'protocol': 'anthropic',
-        'models': ['claude-sonnet-4-20250514', 'claude-opus-4-20250514', 'claude-3-5-haiku-20241022'],
+        'models': ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'],
     },
     'openai': {
         'name': 'ChatGPT',
@@ -200,7 +200,7 @@ DEFAULT_SERVICES_CONFIG = {
 
 DEFAULT_CHATBOT_CONFIG = {
     'provider': 'anthropic',
-    'model': 'claude-sonnet-4-20250514',
+    'model': 'claude-sonnet-5-6',
     # API keys are stored per provider so switching providers does not leak
     # one provider's key into another. Legacy configs that only stored a
     # single top-level 'apiKey' are migrated by _migrate_chatbot_config().
@@ -313,6 +313,15 @@ def _migrate_panel_height(config):
 _LOCAL_HOSTS = ('localhost', '127.0.0.1', '::1')
 
 
+# Models that the provider no longer has, and what took their place
+# (the same as RETIRED_MODELS in chatbotEndpoint.js)
+RETIRED_MODELS = {
+    'claude-sonnet-4-20250514': 'claude-sonnet-5-6',
+    'claude-opus-4-20250514': 'claude-opus-5-6',
+    'claude-3-5-haiku-20241022': 'claude-haiku-5-5',
+}
+
+
 def _migrate_chatbot_config(config):
     """Return a chatbot config that stores API keys per provider.
 
@@ -330,6 +339,10 @@ def _migrate_chatbot_config(config):
         api_keys[provider] = legacy_key
 
     migrated['apiKeys'] = api_keys
+
+    model = migrated.get('model')
+    if isinstance(model, str) and model in RETIRED_MODELS:
+        migrated['model'] = RETIRED_MODELS[model]
 
     endpoints = migrated.get('customEndpoints')
     endpoints = endpoints if isinstance(endpoints, dict) else {}

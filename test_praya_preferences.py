@@ -338,6 +338,15 @@ class ChatbotApiKeyTest(unittest.TestCase):
         self.assertEqual(prefs.DEFAULT_CHATBOT_CONFIG['apiKeys'], {})
         self.assertNotIn('apiKey', prefs.DEFAULT_CHATBOT_CONFIG)
 
+
+    def test_retired_model_is_replaced(self):
+        migrated = prefs._migrate_chatbot_config(
+            {'provider': 'anthropic', 'model': 'claude-sonnet-4-20250514'})
+        self.assertEqual(migrated['model'], 'claude-sonnet-5-6')
+        self.assertIn(migrated['model'], prefs.PROVIDERS['anthropic']['models'])
+        kept = prefs._migrate_chatbot_config({'provider': 'openai', 'model': 'gpt-4o'})
+        self.assertEqual(kept['model'], 'gpt-4o')
+
     def test_migrate_moves_legacy_key_to_active_provider(self):
         migrated = prefs._migrate_chatbot_config({
             'provider': 'openai',

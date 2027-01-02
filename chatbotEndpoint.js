@@ -16,9 +16,27 @@ export const PROTOCOL_OPENAI = 'openai';
 export const PROTOCOL_ANTHROPIC = 'anthropic';
 
 export const ANTHROPIC_VERSION = '2023-06-01';
-export const ANTHROPIC_MAX_TOKENS = 4096;
+// The current models always think first, which counts too
+export const ANTHROPIC_MAX_TOKENS = 16000;
 // The arguments of a tool, such as a script, have to fit too
-export const ANTHROPIC_MAX_TOKENS_TOOLS = 8192;
+export const ANTHROPIC_MAX_TOKENS_TOOLS = 16000;
+
+// Models that the provider no longer has, and what took their place. A
+// choice kept in chatbot.json would fail forever otherwise.
+export const RETIRED_MODELS = {
+    'claude-sonnet-4-20250514': 'claude-sonnet-5-6',
+    'claude-opus-4-20250514': 'claude-opus-5-6',
+    'claude-3-5-haiku-20241022': 'claude-haiku-5-5',
+};
+
+/**
+ * @param {string} model - a model as it was chosen once
+ * @returns {string} that model, or the one that took its place
+ */
+export function currentModel(model) {
+    model = String(model || '');
+    return Object.hasOwn(RETIRED_MODELS, model) ? RETIRED_MODELS[model] : model;
+}
 
 // Built-in providers have a fixed endpoint and model list. Custom providers
 // talk to a user-supplied base URL and model, stored per provider under
@@ -27,7 +45,7 @@ export const PROVIDERS = {
     anthropic: {
         name: 'Anthropic',
         protocol: 'anthropic',
-        models: ['claude-sonnet-4-20250514', 'claude-opus-4-20250514', 'claude-3-5-haiku-20241022'],
+        models: ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'],
         endpoint: 'https://api.anthropic.com/v1/messages'
     },
     openai: {
@@ -143,7 +161,7 @@ export function resolveApiKey(settings, provider) {
 export function resolveModel(settings, provider) {
     if (isCustomProvider(provider))
         return customEndpointConfig(settings, provider).model;
-    return String(settings?.model || '');
+    return currentModel(settings?.model);
 }
 
 /**

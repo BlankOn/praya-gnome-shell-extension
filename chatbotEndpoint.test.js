@@ -530,3 +530,18 @@ test('the providers that are set up, and what the chat can switch to', async () 
     assert.equal(canTranscribe({ provider: 'deepseek', apiKeys: { deepseek: 'k', openai: ' ' } }), false);
     assert.equal(canTranscribe(undefined), false);
 });
+
+test('a retired model is replaced by the one that took its place', async () => {
+    const m = await import('./chatbotEndpoint.js');
+    assert.equal(m.currentModel('claude-sonnet-4-20250514'), 'claude-sonnet-5-6');
+    assert.equal(m.currentModel('gpt-4o'), 'gpt-4o');
+    assert.equal(m.currentModel(undefined), '');
+    assert.equal(m.currentModel('toString'), 'toString');
+    assert.equal(resolveModel({ provider: 'anthropic', model: 'claude-opus-4-20250514' }, 'anthropic'),
+        'claude-opus-5-6');
+    // Nothing that is offered is retired, and what replaces one is offered
+    for (let [old, now] of Object.entries(m.RETIRED_MODELS)) {
+        assert.ok(!m.PROVIDERS.anthropic.models.includes(old));
+        assert.ok(m.PROVIDERS.anthropic.models.includes(now));
+    }
+});
