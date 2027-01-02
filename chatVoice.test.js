@@ -83,3 +83,14 @@ test('the key for a tap is given by its place, whatever the layout calls it', as
     assert.ok(isTapKey('0x6c') && isTapKey('Alt_R'));
     assert.ok(!isTapKey('Control_L') && !isTapKey(''));
 });
+
+test('only the key the shell told of starts the voice input', async () => {
+    const { countsAsHold } = await import('./chatVoice.js');
+    // The right Super key: its press is told
+    assert.equal(countsAsHold(true, true), true);
+    // The left one looks the same when held, but nothing was told
+    assert.equal(countsAsHold(false, true), false);
+    // Where nothing is ever told (right Alt or Ctrl), a held key is all there is
+    assert.equal(countsAsHold(false, false), true);
+    assert.equal(countsAsHold(true, false), true);
+});

@@ -1,5 +1,6 @@
 """Tests for the MCP server that gives Claude Code the tools of the chat."""
 
+import base64
 import importlib.util
 import json
 import os
@@ -76,6 +77,39 @@ class ChatToolsTest(unittest.TestCase):
         self.assertIsNone(server.answer({'jsonrpc': '2.0', 'method': 'notifications/initialized'},
                                         self.tools, self.calls))
         self.assertIsNone(server.answer('nonsense', self.tools, self.calls))
+
+    def test_shows_an_image_of_the_chat(self):
+        image = os.path.join(self.folder.name, 'a.png')
+        with open(image, 'wb') as target:
+            target.write(b'\x89PNG data')
+        secret = os.path.join(self.folder.name, 'secret.txt')
+        with open(secret, 'w', encoding='utf-8') as target:
+            target.write('x')
+        listed = os.path.join(self.folder.name, 'images.json')
+        with open(listed, 'w', encoding='utf-8') as target:
+            json.dump([image, secret, os.path.join(self.folder.name, 'gone.png')], target)
+
+        def ask(method, **params):
+            return server.answer({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params},
+                                 self.tools, self.calls, listed)['result']
+
+        names = [tool['name'] for tool in ask('tools/list')['tools']]
+        self.assertEqual(names[-1], 'look_at_image')
+        shown = ask('tools/call', name='look_at_image', arguments={'number': 1})
+        self.assertEqual(shown, {'isError': False, 'content': [{
+            'type': 'image', 'mimeType': 'image/png',
+            'data': base64.b64encode(b'\x89PNG data').decode()}]})
+        # Looking is not a call for the chat to run
+        self.assertFalse(os.path.exists(self.calls))
+        # Only images, only those listed, only by number
+        for arguments in ({'number': 2}, {'number': 3}, {'number': 0}, {'number': 4},
+                          {'number': True}, {'number': secret}, {'path': secret}, None):
+            self.assertTrue(ask('tools/call', name='look_at_image', arguments=arguments)['isError'],
+                            arguments)
+        # Without images the function is not there
+        self.assertNotIn('look_at_image', [tool['name'] for tool in self.ask('tools/list')['result']['tools']])
+        self.assertTrue(self.ask('tools/call', {'name': 'look_at_image',
+                                                'arguments': {'number': 1}})['result']['isError'])
 
     def test_broken_files_give_no_tools(self):
         with open(self.tools, 'w', encoding='utf-8') as target:

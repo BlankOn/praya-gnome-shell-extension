@@ -31,6 +31,20 @@ export function holdWidth(elapsed) {
     return SHORT_LINE + (1 - SHORT_LINE) * progress * progress;
 }
 
+/**
+ * Whether a key that is seen held may start the voice input. The state of
+ * the modifiers does not tell left from right. Where the shell tells when the
+ * key of the chat goes down, a key held without that is another one: the
+ * left Super key, which is for the menu.
+ *
+ * @param {boolean} told - whether the shell told that the key went down
+ * @param {boolean} pressesTold - whether the shell tells that at all
+ * @returns {boolean}
+ */
+export function countsAsHold(told, pressesTold) {
+    return told || !pressesTold;
+}
+
 /** @returns {boolean} whether the key was only tapped */
 export function isTap(elapsed) {
     return elapsed < HOLD_SHOW_MS;

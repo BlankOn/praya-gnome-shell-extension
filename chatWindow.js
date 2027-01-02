@@ -40,7 +40,7 @@ export class ChatWindow {
      * @param {Function} o.isKeyboard - whether an actor is the on-screen keyboard
      * @param {Function} o.onEnd - when the user ends the conversation
      */
-    constructor({ button, session, settings, notchStyle, from, isKeyboard, onEnd, onNew, history, voice, images }) {
+    constructor({ button, session, settings, notchStyle, from, isKeyboard, onEnd, onNew, history, voice, images, pressesTold }) {
         this._button = button;
         this._isKeyboard = isKeyboard;
         this._notchStyle = notchStyle;
@@ -69,6 +69,7 @@ export class ChatWindow {
             settings, width: this._to.width, height: this._to.height, onClose: onEnd, onNew, history,
             voice,
             images,
+            pressesTold,
             onKeyTap: () => this.close(),
         };
         // One at a time: the list of agents closes, and a menu of the panel,

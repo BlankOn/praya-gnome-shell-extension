@@ -26,7 +26,7 @@ import {
     buildRequest,
     buildCliRequest,
     cliMcpConfig,
-    cliTools,
+    cliImages, cliTools,
     parseCliCalls,
     parseCliResponse,
     PROTOCOL_CLAUDE_CODE,
@@ -302,15 +302,19 @@ export class ChatbotAPI {
             let work = null;
             let callsFile = null;
             let mcpConfig = '';
-            if (options.tools?.length) {
+            // It also shows the images of the chat: the command line takes none
+            let images = cliImages(messages);
+            if (options.tools?.length || images.length) {
                 work = GLib.dir_make_tmp('praya-chat-XXXXXX');
                 clean = () => removeFolder(work);
                 let toolsFile = GLib.build_filenamev([work, 'tools.json']);
+                let imagesFile = GLib.build_filenamev([work, 'images.json']);
                 callsFile = GLib.build_filenamev([work, 'calls.jsonl']);
                 mcpConfig = GLib.build_filenamev([work, 'mcp.json']);
-                writePrivate(toolsFile, JSON.stringify(cliTools(options.tools)));
-                writePrivate(mcpConfig, JSON.stringify(
-                    cliMcpConfig(CHAT_TOOLS_SERVER, toolsFile, callsFile)));
+                writePrivate(toolsFile, JSON.stringify(cliTools(options.tools ?? [])));
+                writePrivate(imagesFile, JSON.stringify(images));
+                writePrivate(mcpConfig, JSON.stringify(cliMcpConfig(
+                    CHAT_TOOLS_SERVER, toolsFile, callsFile, images.length ? imagesFile : '')));
             }
             let {args, input} = buildCliRequest(model, messages, {...options, mcpConfig});
             let launcher = new Gio.SubprocessLauncher({

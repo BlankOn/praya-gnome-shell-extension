@@ -161,7 +161,9 @@ and the left Super key always open the menu.
   the chat is closed. Every call waits for the user, except tools marked
   `readOnly`; "Allow in this chat" is not offered for tools marked `alwaysAsk`
   (the terminal, shutting down...). With `autonomous` in `chatbot.json`
-  (off by default) no call waits. Each call of the model must get a result in
+  (off by default) no call waits, except tools marked `mustAsk` (sending a
+  mail), which wait for the user whatever the mode. Such a tool can name an
+  `alternative` that the user picks instead ("Open as Draft"). Each call of the model must get a result in
   the history, also when stopped or denied, or the provider refuses the chat.
 - **`chatHistory.js`**: pure, tested: the past chats (50 at most) as kept in
   `~/.local/state/praya/chats.json`, which only the user can read. A chat is
@@ -172,7 +174,7 @@ and the left Super key always open the menu.
 - **`chatTools.js`**: the D-Bus client of the tools. They run in
   **praya-service** (its service `tools`: internet search, terminal, GNOME desktop, the calendars of GNOME (with a Google Meet link
   for a new event in a calendar of a Google account) and its to-do lists,
-  contacts, mail (reading only), system updates, MCP servers
+  contacts, mail (sending asks each time), system updates, MCP servers
   from `~/.config/praya/mcp.json`), never in the shell. Which are on is in
   `chatbot.json` (`tools`), all off by default. A new group needs its key in
   `toolSources` (`chatbot.js`), `SOURCE_NAMES` (`chatTools.js`) and `AI_TOOLS`
@@ -186,7 +188,8 @@ and the left Super key always open the menu.
 - **`chatLocalTools.js`**: pure, tested: the tools that the shell runs itself
   (`SHELL_TOOLS`, run by `_shellToolForChat()` in `indicator.js`): the search
   of the menu (`gnome_search_files`, through `searchProviders.js`), the
-  windows and workspaces, and a picture of the screen without the chat on it,
+  windows and workspaces, and a picture of the screen without the chat on it
+  (the chat folds away, the screen flashes, the chat opens again),
   which the model gets as an image after the results (`images` of a result,
   in `chatSession.js`). And which tools open a window: the chat closes once the AI has answered after
   one of those, or after a window showed up while a tool ran. After a
@@ -204,7 +207,8 @@ and the left Super key always open the menu.
   does holding the key of the chat for 750 ms, from the press that opens it
   or on an open chat (`_pollHold()` in `chatView.js`:
   the state of the modifiers is all that can be seen of a held key, so left and
-  right are the same there). `web_search` uses the provider's own search where
+  right are the same there; for the right Super key the shell tells its press,
+  so the left one, held without that, starts nothing: `countsAsHold()`). `web_search` uses the provider's own search where
   it has one (`search()` in `chatbot.js`), otherwise praya-service.
 
 - **`chatImages.js`**: pure, tested: images and files. An image pasted into
@@ -225,7 +229,9 @@ starts the MCP server **`agents/praya-chat/praya-chat-tools.py`** with it
 (tested by `test_praya_chat_tools.py`), which lists the tools of the chat and
 runs none: it writes each call down, and the chat runs them as for any
 provider (`buildCliRequest()`, `parseCliCalls()`, `parseCliResponse()`,
-tested). Images do not go through. Whether Anthropic
+tested). The command line takes no images, so that server also shows those
+of the chat: a turn names them by number, and Claude Code asks for one with
+`look_at_image`, which reads no other file (`cliImages()`). Whether Anthropic
 allows this with a subscription is not settled: ask before it is released as
 more than an experiment.
 

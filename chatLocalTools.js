@@ -144,7 +144,7 @@ export function workspaceIndex(value, count) {
 
 /** Tools that put a window on the desktop, by name. */
 const OPENING = new Set(['gnome_launch_application', 'gnome_open_with_default',
-    'gnome_open_settings', 'gnome_focus_window', 'gnome_switch_workspace']);
+    'gnome_open_settings', 'gnome_focus_window', 'gnome_switch_workspace', 'mail_draft']);
 
 /** @returns {boolean} whether a tool is one that opens a window or an app */
 export function opensWindow(name) {

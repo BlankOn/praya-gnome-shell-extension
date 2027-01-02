@@ -418,3 +418,65 @@ test('what a tool made to look at follows the results, as an image', async () =>
     await failed.session.send('look');
     assert.deepEqual(failed.log.asked[1].messages.map(m => m.role), ['user', 'assistant', 'tool']);
 });
+
+const SEND = { name: 'mail_send', source: 'mail', readOnly: false, alwaysAsk: true, mustAsk: true, alternative: 'mail_draft' };
+const DRAFT = { name: 'mail_draft', source: 'mail', readOnly: false, alwaysAsk: false };
+const MAIL = { to: 'a@example.com', subject: 's', body: 'b' };
+
+test('a mail waits for the user, also in autonomous mode', async () => {
+    let { session, log } = create({
+        replies: [calls(['run_command', {}], ['mail_send', MAIL]), reply('Done')],
+        tools: [TERMINAL, SEND, DRAFT], isAutonomous: () => true,
+    });
+    let sent = session.send('mail them');
+    await tick();
+    // The command ran by itself; the mail did not
+    assert.deepEqual(log.called, [['run_command', {}]]);
+    assert.equal(waiting(session).tool.name, 'mail_send');
+    waiting(session).answer('once');
+    await sent;
+    assert.deepEqual(log.called[1], ['mail_send', MAIL]);
+});
+
+test('a mail is never allowed for a whole chat', async () => {
+    let { session, log } = create({
+        replies: [calls(['mail_send', MAIL]), calls(['mail_send', MAIL]), reply('Done')],
+        tools: [SEND, DRAFT],
+    });
+    let sent = session.send('mail them twice');
+    await tick();
+    waiting(session).answer('always');
+    await tick();
+    await tick();
+    // It asks again
+    assert.equal(waiting(session)?.tool.name, 'mail_send');
+    waiting(session).answer('deny');
+    await sent;
+    assert.equal(log.called.length, 1);
+});
+
+test('the user opens a mail as a draft instead of sending it', async () => {
+    let { session, log } = create({
+        replies: [calls(['mail_send', MAIL]), reply('It is open')],
+        tools: [SEND, DRAFT], isAutonomous: () => true,
+    });
+    let sent = session.send('mail them');
+    await tick();
+    assert.equal(waiting(session).alternative.name, 'mail_draft');
+    waiting(session).answer('alternative');
+    await sent;
+    // The same mail, to the other tool: nothing was sent
+    assert.deepEqual(log.called, [['mail_draft', MAIL]]);
+    let result = log.asked[1].messages[2];
+    assert.match(result.content, /chose mail_draft instead[\s\S]*ran mail_draft/);
+    assert.equal(result.isError, false);
+
+    // Without that tool the choice is not there, and means no
+    let without = create({ replies: [calls(['mail_send', MAIL]), reply('No')], tools: [SEND] });
+    let asked = without.session.send('mail them');
+    await tick();
+    assert.equal(waiting(without.session).alternative, undefined);
+    waiting(without.session).answer('alternative');
+    await asked;
+    assert.deepEqual(without.log.called, []);
+});

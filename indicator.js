@@ -29,6 +29,9 @@ import {
     formatWindows, isShellTool, opensWindow, searchTerms, foundAny, formatLooseSearch,
     searchQueries, workspaceIndex,
 } from './chatLocalTools.js';
+
+// How long the flash of a screenshot takes
+const SCREEN_FLASH_MS = 250;
 import { ChatSession } from './chatSession.js';
 import {
     callTool, discardRecording, getSystemPrompt, listTools, startRecording, stopRecording,
@@ -4088,20 +4091,27 @@ class PrayaIndicator extends PanelMenu.Button {
     }
 
     // A picture of the screen without the chat on it, kept with the images of
-    // the chat, which only the user can read
+    // the chat, which only the user can read. The chat folds away first, and
+    // opens again after the flash.
     async _screenshotForChat() {
-        let actor = this._chatWindow?.actor;
-        let opacity = actor?.opacity ?? 255;
+        let wait = ms => new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+            resolve();
+            return GLib.SOURCE_REMOVE;
+        }));
+        let closed = this._chatWindow?.isOpen ? this._chatWindow : null;
         let file = Gio.File.new_for_path(GLib.build_filenamev([
             GLib.get_tmp_dir(), `praya-screen-${GLib.uuid_string_random()}.png`]));
         try {
-            if (actor)
-                actor.opacity = 0;
+            if (closed) {
+                closed.close();
+                // Until it is gone: its actor goes when the animation ends
+                for (let waited = 0; closed.actor && waited < 1500; waited += 50)
+                    await wait(50);
+                if (closed.actor)
+                    closed.close({ immediate: true });
+            }
             // Until the screen is drawn without it
-            await new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
-                resolve();
-                return GLib.SOURCE_REMOVE;
-            }));
+            await wait(150);
             let stream = file.replace(null, false, Gio.FileCreateFlags.PRIVATE, null);
             await new Promise((resolve, reject) => {
                 new Shell.Screenshot().screenshot(false, stream, (shooter, result) => {
@@ -4114,6 +4124,7 @@ class PrayaIndicator extends PanelMenu.Button {
                 });
             });
             stream.close(null);
+            this._flashScreen();
             let path = new ChatImages().copy(file.get_path());
             return {
                 content: 'The screenshot was taken: it follows as an image.',
@@ -4121,13 +4132,43 @@ class PrayaIndicator extends PanelMenu.Button {
                 images: [path],
             };
         } finally {
-            if (actor)
-                actor.opacity = opacity;
             try {
                 file.delete(null);
             } catch (_e) {
                 // Never written
             }
+            // Back to the chat, unless the user opened something else meanwhile
+            if (closed && !this._chatWindow?.isOpen) {
+                await wait(SCREEN_FLASH_MS);
+                try {
+                    if (!this._chatWindow?.isOpen)
+                        this._openChat();
+                } catch (e) {
+                    console.error(`Praya: the chat did not open again: ${e.message}`);
+                }
+            }
+        }
+    }
+
+    // A short white flash over the screen, as a camera gives
+    _flashScreen() {
+        let flash = null;
+        try {
+            flash = new St.Widget({
+                style: 'background-color: #ffffff;', opacity: 150, reactive: false,
+                x: 0, y: 0, width: global.stage.width, height: global.stage.height,
+            });
+            Main.uiGroup.add_child(flash);
+            Shell.util_set_hidden_from_pick(flash, true);
+            flash.ease({
+                opacity: 0,
+                duration: SCREEN_FLASH_MS,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onStopped: () => flash.destroy(),
+            });
+        } catch (e) {
+            // Nothing must stay over the screen
+            flash?.destroy();
         }
     }
 
@@ -4310,6 +4351,7 @@ class PrayaIndicator extends PanelMenu.Button {
                     remove: id => this._removePastChat(id),
                 },
                 voice: this._getChatVoice(),
+                pressesTold: () => !!this._chatKeyPresses,
                 images: new ChatImages(),
             });
         } catch (e) {
@@ -4327,7 +4369,13 @@ class PrayaIndicator extends PanelMenu.Button {
      * on starts the voice input. On an open chat a tap closes it, which is
      * known when the key is let go.
      */
+    /** Whether the shell tells when the key of the chat goes down. */
+    setChatKeyPresses(told) {
+        this._chatKeyPresses = !!told;
+    }
+
     chatKeyPressed() {
+        this._chatKeyPresses = true;
         if (!this._chatWindow?.isOpen) {
             this._chatbotSettings.reload();
             if (!this._isAIEnabled() || !this._chatbotSettings.isConfigured())

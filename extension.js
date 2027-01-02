@@ -1431,6 +1431,7 @@ export default class PrayaExtension extends Extension {
                 : Meta.KeyBindingAction.NONE;
             if (action !== Meta.KeyBindingAction.NONE) {
                 this._chatKeyAction = action;
+                this._indicator?.setChatKeyPresses?.(true);
                 Main.wm.allowKeybinding(
                     Meta.external_binding_name_for_action(action), Shell.ActionMode.ALL);
                 this._chatKeyPressedId = global.display.connect('accelerator-activated',
@@ -1475,6 +1476,7 @@ export default class PrayaExtension extends Extension {
         if (this._chatKeyAction)
             global.display.ungrab_accelerator(this._chatKeyAction);
         this._chatKeyAction = 0;
+        this._indicator?.setChatKeyPresses?.(false);
     }
 
     _removeChatKey() {
