@@ -9,8 +9,8 @@ praya-gnome-shell-extension (0.1.59-1) sinambung; urgency=medium
     panel in two pieces beside the notch and a Macbook page.
   * Limit how many app indicators the panel shows.
   * Preferences: pages listed at the side, new Taskbar and AI pages. The AI
-    page guides through connecting Claude Code, Claude Chat and other agents
-    to the panel.
+    page connects Claude Code and Claude Chat to the panel by itself, and
+    opens the guide for other agents.
   * Overview: show the row of workspaces from two workspaces on, and slide
     the taskbar along while switching workspaces.
 

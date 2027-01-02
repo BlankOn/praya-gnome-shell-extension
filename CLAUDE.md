@@ -128,10 +128,14 @@ questions are answered in the agent's own window, never in the panel.
   (`agents/README.md`), tested by `test_praya_agent_hook.py`. The hook must never print anything or
   fail, as that could change what Claude does.
 
-"AI Agents in the Panel" on the AI page of the preferences copies what the
-user needs to connect Claude Code and Claude Chat, with the folder as it is
-installed (`_agent_code_commands()`, `_agent_chat_config()`, tested), and
-opens `agents/README.md`. Keep it in step with that file.
+"AI Agents in the Panel" on the AI page of the preferences runs the
+commands of Claude Code that add the plugin, with the folder as it is installed
+(`_install_agent_plugin()`, tested), copies the instructions for Claude Chat
+and opens `agents/README.md`: keep it in step with that file. Its switch for
+Claude Chat adds Praya to the MCP servers in the
+settings of the Claude app, or takes it out (`_set_chat_connected()`, tested):
+all else in that file must stay, and a file that is not understood is left
+alone.
 
 Icons in `assets/agent-*-symbolic.svg` must be filled shapes: GNOME recolours
 symbolic icons by their fill, which turns outlines drawn with a stroke solid.

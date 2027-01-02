@@ -340,18 +340,84 @@ class ChatbotApiKeyTest(unittest.TestCase):
 
 
     def test_agent_setup_texts(self):
-        commands = prefs._agent_code_commands('/opt/my praya/agents')
-        self.assertEqual(commands.splitlines(), [
-            "claude plugin marketplace add '/opt/my praya/agents'",
-            'claude plugin install praya-agents@praya'])
-        entry = prefs._agent_chat_config('/opt/my praya/agents')
-        parsed = json.loads('{%s}' % entry)
-        self.assertEqual(parsed['praya']['args'],
+        commands = prefs._agent_code_commands('/opt/my praya/agents', '/bin/claude')
+        self.assertEqual(commands, [
+            ['/bin/claude', 'plugin', 'marketplace', 'add', '/opt/my praya/agents'],
+            ['/bin/claude', 'plugin', 'install', 'praya-agents@praya']])
+        server = prefs._agent_chat_server('/opt/my praya/agents')
+        self.assertEqual(server['args'],
                          ['-I', '/opt/my praya/agents/claude-chat/praya-agent-mcp.py'])
         # What is copied is there
         self.assertTrue(os.path.isfile(os.path.join(
             prefs.AGENTS_DIR, 'claude-chat', 'praya-agent-mcp.py')))
         self.assertTrue(os.path.isfile(os.path.join(prefs.AGENTS_DIR, 'README.md')))
+
+    def test_claude_chat_is_connected_and_disconnected(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'claude_desktop_config.json')
+            self.assertFalse(prefs._chat_connected(path))
+            # Taking out what is not there makes no file
+            self.assertTrue(prefs._set_chat_connected(path, '/opt/agents', False))
+            self.assertFalse(os.path.exists(path))
+
+            with open(path, 'w') as f:
+                json.dump({'globalShortcut': 'x', 'mcpServers': {'other': {'command': 'o'}}}, f)
+            os.chmod(path, 0o600)
+            self.assertTrue(prefs._set_chat_connected(path, '/opt/agents', True))
+            self.assertTrue(prefs._chat_connected(path))
+            with open(path) as f:
+                data = json.load(f)
+            self.assertEqual(data['globalShortcut'], 'x')
+            self.assertEqual(data['mcpServers']['other'], {'command': 'o'})
+            self.assertEqual(data['mcpServers']['praya']['args'],
+                             ['-I', '/opt/agents/claude-chat/praya-agent-mcp.py'])
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+            self.assertTrue(prefs._set_chat_connected(path, '/opt/agents', False))
+            with open(path) as f:
+                self.assertEqual(json.load(f), {
+                    'globalShortcut': 'x', 'mcpServers': {'other': {'command': 'o'}}})
+
+    def test_claude_settings_that_are_not_understood_are_left_alone(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'claude_desktop_config.json')
+            for text in ('{broken', '[1, 2]', '{"mcpServers": []}'):
+                with open(path, 'w') as f:
+                    f.write(text)
+                self.assertFalse(prefs._set_chat_connected(path, '/opt/agents', True))
+                self.assertFalse(prefs._chat_connected(path))
+                with open(path) as f:
+                    self.assertEqual(f.read(), text)
+            # A new file only the user can read
+            os.remove(path)
+            self.assertTrue(prefs._set_chat_connected(path, '/opt/agents', True))
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    def test_agent_plugin_is_installed_with_both_commands(self):
+        import types
+        ran = []
+
+        def run(code):
+            def fake(command, **_options):
+                ran.append(command[1:4])
+                return types.SimpleNamespace(returncode=code(len(ran)))
+            return fake
+
+        self.assertTrue(prefs._install_agent_plugin('claude', '/a', run(lambda n: 0)))
+        self.assertEqual(ran, [['plugin', 'marketplace', 'add'],
+                               ['plugin', 'install', 'praya-agents@praya']])
+        # Nothing is installed from a marketplace that was not added
+        del ran[:]
+        self.assertFalse(prefs._install_agent_plugin('claude', '/a', run(lambda n: 1)))
+        self.assertEqual(len(ran), 1)
+        del ran[:]
+        self.assertFalse(prefs._install_agent_plugin('claude', '/a', run(lambda n: n - 1)))
+
+        def missing(command, **_options):
+            raise FileNotFoundError(command[0])
+        self.assertFalse(prefs._install_agent_plugin('claude', '/a', missing))
 
     def test_retired_model_is_replaced(self):
         migrated = prefs._migrate_chatbot_config(

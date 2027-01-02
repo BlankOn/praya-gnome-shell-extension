@@ -15,7 +15,8 @@ it shows, the start of your prompts included, in
 
 ## Claude Code
 
-Add the plugin from this folder, once:
+"Run Command" beside Claude Code on the AI page of Praya Preferences adds the
+plugin for you. By hand, from this folder, once:
 
 ```
 claude plugin marketplace add <this folder>
@@ -36,7 +37,8 @@ of your prompt, all over the session bus of your own computer.
 ## Claude Chat
 
 Chats in the Claude desktop app have no hooks, so Claude itself has to tell
-the panel when it starts and finishes a task, with an MCP server. Add it to
+the panel when it starts and finishes a task, with an MCP server. "Claude
+Chat" on the AI page of Praya Preferences adds it for you. By hand, add it to
 `claude_desktop_config.json` in the app's folder (`~/.config/Claude`), next to
 what is there, then quit the app fully and open it again:
 
