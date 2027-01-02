@@ -13,8 +13,10 @@ import json
 import os
 import re
 import shlex
+import shutil
 import sys
 import tempfile
+import threading
 import locale
 import gettext
 import subprocess
@@ -37,7 +39,7 @@ from distro import (
 from contributors import CONTRIBUTORS
 
 # -- Keep in sync with constants.js -------------------------------------------
-VERSION = '0.1.59'
+VERSION = '0.1.60'
 
 # -- Keep in sync with PROVIDERS in chatbotEndpoint.js -------------------------
 # Custom providers send requests to a user-supplied base URL and model, stored
@@ -57,6 +59,13 @@ PROVIDERS = {
         'name': 'DeepSeek',
         'protocol': 'openai',
         'models': ['deepseek-flash', 'deepseek-v4-pro'],
+    },
+    # The `claude` command of the user, with the sign-in it has. No key.
+    'claude-code': {
+        'name': 'Claude Code (experimental)',
+        'protocol': 'claude-code',
+        'command': True,
+        'models': ['sonnet', 'opus', 'haiku'],
     },
     'openai-compatible': {
         'name': 'OpenAI-compatible (custom)',
@@ -209,7 +218,7 @@ DEFAULT_CHATBOT_CONFIG = {
     'customEndpoints': {},
     # What the AI may use on this computer: nothing, unless turned on.
     'tools': {'web': False, 'terminal': False, 'gnome': False, 'calendar': False,
-              'mcp': False},
+              'contacts': False, 'mail': False, 'updates': False, 'mcp': False},
     # Whether those run without asking the user each time.
     'autonomous': False,
     # Whether the chat can be spoken to: it needs a key of OpenAI.
@@ -232,7 +241,10 @@ AI_TOOLS = (
     ('web', 'Internet Search'),
     ('terminal', 'Terminal'),
     ('gnome', 'GNOME Desktop'),
-    ('calendar', 'Calendar'),
+    ('calendar', 'Calendar and Tasks'),
+    ('contacts', 'Contacts'),
+    ('mail', 'Mail'),
+    ('updates', 'System Updates'),
 )
 
 
@@ -372,12 +384,22 @@ def _is_configured(config, provider):
     if _is_custom_provider(provider):
         endpoint = _custom_endpoint(config, provider)
         return bool(endpoint['baseUrl'].strip() and endpoint['model'].strip())
+    if _is_command_provider(provider):
+        # It is set up once the user chose it
+        return config.get('claudeCode') is True
     return bool(str(_provider_api_key(config, provider) or '').strip())
+
+
+def _is_command_provider(provider):
+    return bool(PROVIDERS.get(provider, {}).get('command'))
 
 
 def _provider_title(config, provider):
     """The name of ``provider`` as listed: marked when it is set up."""
     name = PROVIDERS[provider]['name']
+    if _is_command_provider(provider):
+        # It has no key
+        return name
     return f'{name} 🔑' if _is_configured(config, provider) else name
 
 
@@ -392,19 +414,112 @@ AGENT_CHAT_INSTRUCTIONS = (
     'Do not use them in Claude Code.')
 
 
-def _agent_code_commands(folder):
-    """Return the commands that add the plugin of Claude Code."""
-    return ('claude plugin marketplace add %s\n'
-            'claude plugin install praya-agents@praya\n' % shlex.quote(folder))
+AGENT_CODE_PLUGIN = 'praya-agents@praya'
+# Adding a plugin takes a moment; give up when it hangs
+AGENT_CODE_TIMEOUT_SECONDS = 120
 
 
-def _agent_chat_config(folder):
-    """Return the entry for "mcpServers" in claude_desktop_config.json."""
-    server = {
+def _agent_code_commands(folder, claude='claude'):
+    """Return the commands that add the plugin of Claude Code, each as a list."""
+    return [[claude, 'plugin', 'marketplace', 'add', folder],
+            [claude, 'plugin', 'install', AGENT_CODE_PLUGIN]]
+
+
+def _find_claude_code():
+    """Return the program of Claude Code, or None. An app started from the
+    desktop may not have the folder it is installed to in its PATH."""
+    found = shutil.which('claude')
+    if found:
+        return found
+    for path in ('~/.local/bin/claude', '~/.claude/local/claude'):
+        path = os.path.expanduser(path)
+        if os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def _install_agent_plugin(claude, folder, run=subprocess.run):
+    """Add the plugin to Claude Code. Doing it again does no harm. Returns
+    whether both commands went well."""
+    for command in _agent_code_commands(folder, claude):
+        try:
+            done = run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=AGENT_CODE_TIMEOUT_SECONDS)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        if done.returncode != 0:
+            return False
+    return True
+
+
+# The name of Praya among the MCP servers of Claude
+AGENT_CHAT_SERVER = 'praya'
+
+
+def _agent_chat_server(folder):
+    """Return what starts the MCP server that reports the tasks of a chat."""
+    return {
         'command': '/usr/bin/python3',
         'args': ['-I', os.path.join(folder, 'claude-chat', 'praya-agent-mcp.py')],
     }
-    return '"praya": %s\n' % json.dumps(server, indent=2, ensure_ascii=False)
+
+
+def _claude_chat_config_path():
+    """Return where the Claude desktop app keeps its settings."""
+    base = os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')
+    return os.path.join(base, 'Claude', 'claude_desktop_config.json')
+
+
+def _read_claude_chat_config(path):
+    """Return the settings of Claude as a dict, {} when there are none yet,
+    or None when they cannot be understood: those are left alone."""
+    try:
+        with open(path, 'r') as f:
+            text = f.read()
+    except FileNotFoundError:
+        return {}
+    except OSError:
+        return None
+    if not text.strip():
+        return {}
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    if not isinstance(data.get('mcpServers', {}), dict):
+        return None
+    return data
+
+
+def _chat_connected(path):
+    """Whether Claude starts the MCP server of Praya."""
+    data = _read_claude_chat_config(path)
+    return bool(data) and AGENT_CHAT_SERVER in data.get('mcpServers', {})
+
+
+def _set_chat_connected(path, folder, connected):
+    """Add Praya to the MCP servers of Claude, or take it out. All else in the
+    file stays. Returns False, with the file untouched, when that failed."""
+    data = _read_claude_chat_config(path)
+    if data is None:
+        return False
+    servers = dict(data.get('mcpServers', {}))
+    if connected:
+        servers[AGENT_CHAT_SERVER] = _agent_chat_server(folder)
+    elif AGENT_CHAT_SERVER not in servers:
+        return True
+    else:
+        del servers[AGENT_CHAT_SERVER]
+    data['mcpServers'] = servers
+    try:
+        # It may hold the keys of other servers
+        mode = os.stat(path).st_mode & 0o777 if os.path.exists(path) else 0o600
+        _save_json(path, data, mode)
+    except OSError:
+        return False
+    return True
 
 
 def _can_transcribe(config):
@@ -1190,7 +1305,9 @@ class PrayaPreferencesWindow(Adw.ApplicationWindow):
         tools = self._chatbot.get('tools')
         tools = tools if isinstance(tools, dict) else {}
         titles = {'Internet Search': _('Internet Search'), 'Terminal': _('Terminal'),
-                  'GNOME Desktop': _('GNOME Desktop'), 'Calendar': _('Calendar')}
+                  'GNOME Desktop': _('GNOME Desktop'),
+                  'Calendar and Tasks': _('Calendar and Tasks'), 'Contacts': _('Contacts'),
+                  'Mail': _('Mail'), 'System Updates': _('System Updates')}
         for key, title in AI_TOOLS:
             row = Adw.SwitchRow(title=titles[title])
             row.set_active(tools.get(key) is True)
@@ -1254,18 +1371,30 @@ class PrayaPreferencesWindow(Adw.ApplicationWindow):
 
         # -- Showing the user's own agents in the panel --
         agents_group = Adw.PreferencesGroup(title=_('AI Agents in the Panel'))
-        for title, subtitle, label, text in (
-                (_('Claude Code'), _('Run in a terminal'), _('Copy Commands'),
-                 _agent_code_commands(AGENTS_DIR)),
-                (_('Claude Chat'), 'claude_desktop_config.json', _('Copy Settings'),
-                 _agent_chat_config(AGENTS_DIR)),
-                (_('Claude Chat'), _('Personal instructions'), _('Copy Instructions'),
-                 AGENT_CHAT_INSTRUCTIONS)):
+
+        def copy_row(title, subtitle, label, text):
             row = Adw.ActionRow(title=title, subtitle=subtitle)
             button = Gtk.Button(label=label, valign=Gtk.Align.CENTER)
             button.connect('clicked', self._on_agent_copy, label, text)
             row.add_suffix(button)
             agents_group.add(row)
+
+        # Claude Code: its own commands add the plugin
+        code_row = Adw.ActionRow(title=_('Claude Code'))
+        code_btn = Gtk.Button(label=_('Run Command'), valign=Gtk.Align.CENTER)
+        code_btn.connect('clicked', self._on_agent_code_install, code_row)
+        code_row.add_suffix(code_btn)
+        agents_group.add(code_row)
+        # Claude Chat: its settings are changed for the user. Only where the
+        # app has been run, which makes its folder.
+        chat_path = _claude_chat_config_path()
+        chat_row = Adw.SwitchRow(title=_('Claude Chat'))
+        chat_row.set_active(_chat_connected(chat_path))
+        chat_row.set_sensitive(os.path.isdir(os.path.dirname(chat_path)))
+        chat_row.connect('notify::active', self._on_agent_chat_changed)
+        agents_group.add(chat_row)
+        copy_row(_('Claude Chat'), _('Personal instructions'), _('Copy Instructions'),
+                 AGENT_CHAT_INSTRUCTIONS)
         guide_row = Adw.ActionRow(title=_('Other Agents'))
         guide_btn = Gtk.Button(label=_('Open Guide'), valign=Gtk.Align.CENTER)
         guide_btn.connect('clicked', self._on_agent_guide)
@@ -1564,6 +1693,9 @@ class PrayaPreferencesWindow(Adw.ApplicationWindow):
             return
         self._update_model_list()
         self._chatbot['provider'] = self._current_provider_key()
+        if _is_command_provider(self._chatbot['provider']):
+            # From now on the chat offers it too
+            self._chatbot['claudeCode'] = True
         # Show the key belonging to the newly selected provider instead of
         # leaving the previous provider's key in the entry.
         self._load_api_key_for_provider()
@@ -1596,6 +1728,37 @@ class PrayaPreferencesWindow(Adw.ApplicationWindow):
             button.set_label(label)
             return GLib.SOURCE_REMOVE
         GLib.timeout_add_seconds(2, restore)
+
+    def _on_agent_code_install(self, button, row):
+        claude = _find_claude_code()
+        if not claude:
+            row.set_subtitle(_('Claude Code was not found'))
+            return
+        button.set_sensitive(False)
+        row.set_subtitle(_('Installing…'))
+
+        def finished(ok):
+            button.set_sensitive(True)
+            # Sessions that run already do not have it
+            row.set_subtitle(_('Installed, for new sessions') if ok else _('Could not install'))
+            return GLib.SOURCE_REMOVE
+
+        # Not in this thread, as it takes seconds
+        threading.Thread(
+            target=lambda: GLib.idle_add(finished, _install_agent_plugin(claude, AGENTS_DIR)),
+            daemon=True).start()
+
+    def _on_agent_chat_changed(self, row, _pspec):
+        path = _claude_chat_config_path()
+        wanted = row.get_active()
+        if _chat_connected(path) == wanted:
+            return
+        if _set_chat_connected(path, AGENTS_DIR, wanted):
+            # It reads its settings when it starts
+            row.set_subtitle(_('Restart Claude to apply'))
+        else:
+            row.set_subtitle(_('Could not change the settings of Claude'))
+            row.set_active(not wanted)
 
     def _on_agent_guide(self, _button):
         guide = Gio.File.new_for_path(os.path.join(AGENTS_DIR, 'README.md'))
@@ -1726,6 +1889,7 @@ class PrayaPreferencesWindow(Adw.ApplicationWindow):
     def _update_custom_rows(self):
         """Show the rows that apply to the selected provider."""
         is_custom = _is_custom_provider(self._current_provider_key())
+        self._apikey_row.set_visible(not _is_command_provider(self._current_provider_key()))
         self._baseurl_row.set_visible(is_custom)
         self._custom_model_row.set_visible(is_custom)
         self._model_row.set_visible(not is_custom)

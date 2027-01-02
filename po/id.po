@@ -945,15 +945,6 @@ msgstr "Model Bawaan"
 msgid "AI Agents in the Panel"
 msgstr "Agen AI di Panel"
 
-msgid "Run in a terminal"
-msgstr "Jalankan di terminal"
-
-msgid "Copy Commands"
-msgstr "Salin Perintah"
-
-msgid "Copy Settings"
-msgstr "Salin Setelan"
-
 msgid "Personal instructions"
 msgstr "Instruksi pribadi"
 
@@ -974,6 +965,51 @@ msgstr "Claude Code"
 
 msgid "Claude Chat"
 msgstr "Claude Chat"
+
+msgid "Restart Claude to apply"
+msgstr "Mulai ulang Claude untuk menerapkan"
+
+msgid "Could not change the settings of Claude"
+msgstr "Tidak dapat mengubah setelan Claude"
+
+msgid "Run Command"
+msgstr "Jalankan Perintah"
+
+msgid "Claude Code was not found"
+msgstr "Claude Code tidak ditemukan"
+
+msgid "Installing…"
+msgstr "Memasang…"
+
+msgid "Installed, for new sessions"
+msgstr "Terpasang, untuk sesi baru"
+
+msgid "Could not install"
+msgstr "Tidak dapat memasang"
+
+msgid "Image not found"
+msgstr "Gambar tidak ditemukan"
+
+msgid "Open %s in the web browser"
+msgstr "Buka %s di peramban web"
+
+msgid "Calendar and Tasks"
+msgstr "Kalender dan Tugas"
+
+msgid "Contacts"
+msgstr "Kontak"
+
+msgid "Mail"
+msgstr "Surel"
+
+msgid "System Updates"
+msgstr "Pembaruan Sistem"
+
+msgid "in the background: %s"
+msgstr "di latar belakang: %s"
+
+msgid "working in the background"
+msgstr "bekerja di latar belakang"
 
 #~ msgid "Icon size"
 #~ msgstr "Ukuran ikon"

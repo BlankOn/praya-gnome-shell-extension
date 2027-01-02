@@ -53,13 +53,15 @@ install -m 644 assets/logo-white.png assets/agent-*-symbolic.svg assets/chat-*-s
 
 # What makes Claude Code and Claude Chat show up in the panel (agents/README.md).
 install -d "$EXT/agents/.claude-plugin" "$EXT/agents/claude-code/.claude-plugin" \
-	"$EXT/agents/claude-code/hooks" "$EXT/agents/claude-chat"
+	"$EXT/agents/claude-code/hooks" "$EXT/agents/claude-chat" "$EXT/agents/praya-chat"
 install -m 644 agents/README.md "$EXT/agents/"
 install -m 644 agents/.claude-plugin/marketplace.json "$EXT/agents/.claude-plugin/"
 install -m 644 agents/claude-code/.claude-plugin/plugin.json "$EXT/agents/claude-code/.claude-plugin/"
 install -m 644 agents/claude-code/hooks/hooks.json "$EXT/agents/claude-code/hooks/"
 install -m 755 agents/claude-code/praya-agent-hook.py "$EXT/agents/claude-code/"
 install -m 755 agents/claude-chat/praya-agent-mcp.py "$EXT/agents/claude-chat/"
+# The tools of the AI chat, for the provider "Claude Code"
+install -m 755 agents/praya-chat/praya-chat-tools.py "$EXT/agents/praya-chat/"
 install -d "$EXT/locale"
 for lang in $(cat po/LINGUAS); do
 	install -d "$EXT/locale/$lang/LC_MESSAGES"

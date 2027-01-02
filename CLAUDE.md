@@ -128,10 +128,14 @@ questions are answered in the agent's own window, never in the panel.
   (`agents/README.md`), tested by `test_praya_agent_hook.py`. The hook must never print anything or
   fail, as that could change what Claude does.
 
-"AI Agents in the Panel" on the AI page of the preferences copies what the
-user needs to connect Claude Code and Claude Chat, with the folder as it is
-installed (`_agent_code_commands()`, `_agent_chat_config()`, tested), and
-opens `agents/README.md`. Keep it in step with that file.
+"AI Agents in the Panel" on the AI page of the preferences runs the
+commands of Claude Code that add the plugin, with the folder as it is installed
+(`_install_agent_plugin()`, tested), copies the instructions for Claude Chat
+and opens `agents/README.md`: keep it in step with that file. Its switch for
+Claude Chat adds Praya to the MCP servers in the
+settings of the Claude app, or takes it out (`_set_chat_connected()`, tested):
+all else in that file must stay, and a file that is not understood is left
+alone.
 
 Icons in `assets/agent-*-symbolic.svg` must be filled shapes: GNOME recolours
 symbolic icons by their fill, which turns outlines drawn with a stroke solid.
@@ -144,7 +148,9 @@ when nothing was found, and so does the right Super key, when it is pressed
 where that fails Mutter's `locate-pointer-key`, which only tells a tap when the
 key is let go). A tap closes an open chat. The key can be the right Alt or
 Ctrl instead (`chatKey` in `chatbot.json`, "AI Hot Key" in the preferences): as
-those are held for shortcuts, they only act when tapped alone. That key also brings back a chat that was closed; the start button
+those are held for shortcuts, they only act when tapped alone. Mutter gets that
+key by its place on the keyboard (`tapKey()` in `chatVoice.js`), as its name
+is missing in layouts where the right Alt is AltGr. That key also brings back a chat that was closed; the start button
 and the left Super key always open the menu.
 
 - **`chatbotEndpoint.js`**: pure requests and replies of both protocols (OpenAI
@@ -165,18 +171,24 @@ and the left Super key always open the menu.
   messages, and 20 more each time it is scrolled to the top (`_showOlder()`).
 - **`chatTools.js`**: the D-Bus client of the tools. They run in
   **praya-service** (its service `tools`: internet search, terminal, GNOME desktop, the calendars of GNOME (with a Google Meet link
-  for a new event in a calendar of a Google account), MCP servers
+  for a new event in a calendar of a Google account) and its to-do lists,
+  contacts, mail (reading only), system updates, MCP servers
   from `~/.config/praya/mcp.json`), never in the shell. Which are on is in
-  `chatbot.json` (`tools`), all off by default.
+  `chatbot.json` (`tools`), all off by default. A new group needs its key in
+  `toolSources` (`chatbot.js`), `SOURCE_NAMES` (`chatTools.js`) and `AI_TOOLS`
+  (`praya-preferences.py`).
 - **`chatWindow.js`**: the window: with `nextGenPreview` a big notch in the
   middle of the panel that the menu turns into (`chatWindowLayout.js`, tested),
   otherwise a card. **`chatView.js`**: what is in it.
   **`chatMarkdown.js`**: Markdown to Pango markup, pure, tested: the markup must
   always be valid, as Pango shows nothing otherwise.
 
-- **`chatLocalTools.js`**: pure, tested: the tool that the shell runs itself,
-  the search of the menu (`gnome_search_files`, through `searchProviders.js`),
-  and which tools open a window: the chat closes once the AI has answered after
+- **`chatLocalTools.js`**: pure, tested: the tools that the shell runs itself
+  (`SHELL_TOOLS`, run by `_shellToolForChat()` in `indicator.js`): the search
+  of the menu (`gnome_search_files`, through `searchProviders.js`), the
+  windows and workspaces, and a picture of the screen without the chat on it,
+  which the model gets as an image after the results (`images` of a result,
+  in `chatSession.js`). And which tools open a window: the chat closes once the AI has answered after
   one of those, or after a window showed up while a tool ran. After a
   tool that adds, changes or removes an event the calendar app is shown, on
   the day of the event.
@@ -202,7 +214,20 @@ and the left Super key always open the menu.
   sent. In an answer `![..](path)` alone on a line is shown as the image, and
   `[..](path)` alone on a line as a button that opens the file. An image on
   the internet is fetched only when the user clicks: its address could carry
-  what should stay on the computer.
+  what should stay on the computer. The request names Praya as the client, as
+  some servers refuse one without a name.
+
+The provider "Claude Code" (experimental) is no server: the chat runs the
+`claude` command of the user (`_askClaudeCode()` in `chatbot.js`), which
+answers with the sign-in it has. Praya never sees that sign-in. Claude Code
+gets none of its own tools. It only uses tools it has as functions, so the chat
+starts the MCP server **`agents/praya-chat/praya-chat-tools.py`** with it
+(tested by `test_praya_chat_tools.py`), which lists the tools of the chat and
+runs none: it writes each call down, and the chat runs them as for any
+provider (`buildCliRequest()`, `parseCliCalls()`, `parseCliResponse()`,
+tested). Images do not go through. Whether Anthropic
+allows this with a subscription is not settled: ask before it is released as
+more than an experiment.
 
 The model is chosen in the bar of the input (`chooseModel()`), which writes
 `chatbot.json`: among those of every provider that is set up

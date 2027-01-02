@@ -68,3 +68,18 @@ test('the bars of the icon while a recording is made into text', async () => {
     // The middle one is the tallest it can be
     assert.ok(Math.max(...[0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000].map(ms => waveBars(ms)[4])) > 0.9);
 });
+
+test('the key for a tap is given by its place, whatever the layout calls it', async () => {
+    const { tapKey, isTapKey, CHAT_KEYS } = await import('./chatVoice.js');
+    // KEY_RIGHTMETA 126, KEY_RIGHTALT 100, KEY_RIGHTCTRL 97 of Linux, plus 8
+    assert.equal(parseInt(tapKey('Super_R'), 16), 126 + 8);
+    assert.equal(parseInt(tapKey('Alt_R'), 16), 100 + 8);
+    assert.equal(parseInt(tapKey('Control_R'), 16), 97 + 8);
+    // What Mutter reads as a place: "0x" and at least two digits
+    for (let key of CHAT_KEYS)
+        assert.match(tapKey(key), /^0x[0-9a-f]{2,}$/);
+    assert.equal(tapKey('nonsense'), tapKey('Super_R'));
+    // Ours, also as an earlier version wrote it
+    assert.ok(isTapKey('0x6c') && isTapKey('Alt_R'));
+    assert.ok(!isTapKey('Control_L') && !isTapKey(''));
+});

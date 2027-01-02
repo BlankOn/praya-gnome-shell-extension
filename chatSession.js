@@ -16,6 +16,7 @@ export const MAX_STEPS = 30;
 export const MAX_TOOLS = 128;
 
 const STOPPED = 'Stopped by the user.';
+const TOOL_IMAGES = 'This is what the tool made, for you to look at. It is not a message of the user.';
 const DENIED = 'The user did not allow this. Do not try it in another way; ask what they want instead.';
 
 /** Something that can be stopped, as GJS has no AbortController. */
@@ -165,6 +166,7 @@ export class ChatSession {
             }
             this._history.push({ role: 'assistant', content, toolCalls, native });
             // Each call needs a result, or no model accepts the history again
+            let images = [];
             for (let call of toolCalls) {
                 let result = signal.stopped
                     ? { content: STOPPED, isError: true }
@@ -172,7 +174,13 @@ export class ChatSession {
                 this._history.push({
                     role: 'tool', id: call.id, content: result.content, isError: result.isError,
                 });
+                if (!result.isError && Array.isArray(result.images))
+                    images.push(...result.images);
             }
+            // What a tool made to be looked at (a screenshot): a result is only
+            // text for some providers, so it comes as a message after them
+            if (images.length)
+                this._history.push({ role: 'user', content: TOOL_IMAGES, images });
             if (signal.stopped)
                 return;
         }

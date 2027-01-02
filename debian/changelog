@@ -1,3 +1,25 @@
+praya-gnome-shell-extension (0.1.60-1) sinambung; urgency=medium
+
+  * AI hot key: give Mutter the key by its place on the keyboard, so that the
+    right Alt and Ctrl also work in layouts that call them something else.
+  * Experimental AI provider "Claude Code", which asks the claude command of
+    the user instead of a server. It gets the tools of the chat as functions,
+    through an MCP server that the chat starts with it.
+  * AI chat: tools for contacts, tasks, mail (reading only), system updates,
+    the pages of GNOME Settings, Wi-Fi networks, timers, windows and
+    workspaces, and a picture of the screen. They need the praya-service
+    that has them.
+  * AI agents: a Claude Code session with work in the background is shown
+    as running, not as done.
+  * Search: a typed website address is offered first, to open in the browser.
+  * AI chat: images of servers that refuse a client without a name are shown.
+  * Require praya-service 1.6.0, which has the new tools. The generic
+    package recommends it, and refuses an older one.
+  * Preferences: the AI page connects Claude Code and Claude Chat to the
+    panel by itself, and opens the guide for other agents.
+
+ -- BlankOn Linux <blankon-dev@googlegroups.com>  Sat, 02 Jan 2027 19:06:39 +0700
+
 praya-gnome-shell-extension (0.1.59-1) sinambung; urgency=medium
 
   * Show running AI agents (Claude Code, Claude Chat) in the panel.

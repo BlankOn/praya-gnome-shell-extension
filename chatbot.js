@@ -14,7 +14,8 @@ import {
 import { chatKey } from './chatVoice.js';
 import Soup from 'gi://Soup?version=3.0';
 
-import { CHATBOT_SETTINGS_FILE } from './constants.js';
+import { CHATBOT_SETTINGS_FILE, VERSION } from './constants.js';
+import { _ } from './translations.js';
 import { parseChats, removeChat, saveChat, serializeChats } from './chatHistory.js';
 import {
     PROVIDERS,
@@ -23,6 +24,12 @@ import {
     resolveEndpoint,
     isConfigured as isChatbotConfigured,
     buildRequest,
+    buildCliRequest,
+    cliMcpConfig,
+    cliTools,
+    parseCliCalls,
+    parseCliResponse,
+    PROTOCOL_CLAUDE_CODE,
     buildSearchRequest,
     parseResponse,
     parseSearchResponse,
@@ -43,6 +50,44 @@ import {
 // endpoint does not leave the typing indicator running forever.
 // Replies come all at once, so a long one takes a while.
 const REQUEST_TIMEOUT_SECONDS = 300;
+
+// The MCP server that gives Claude Code the tools of the chat
+const CHAT_TOOLS_SERVER = GLib.build_filenamev([
+    GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]),
+    'agents', 'praya-chat', 'praya-chat-tools.py']);
+
+// A file that only the user can read
+function writePrivate(path, text) {
+    GLib.file_set_contents_full(path, new TextEncoder().encode(text),
+        GLib.FileSetContentsFlags.NONE, 0o600);
+}
+
+// A folder made for one request, and the files in it
+function removeFolder(folder) {
+    try {
+        let dir = GLib.Dir.open(folder, 0);
+        let name;
+        while ((name = dir.read_name()) !== null)
+            GLib.unlink(GLib.build_filenamev([folder, name]));
+        dir.close();
+        GLib.rmdir(folder);
+    } catch (_e) {
+        // Left in the temporary folder
+    }
+}
+
+/** @returns {string|null} the `claude` command: the shell may not have its folder in PATH */
+export function findClaudeCode() {
+    let found = GLib.find_program_in_path('claude');
+    if (found)
+        return found;
+    for (let path of ['.local/bin/claude', '.claude/local/claude']) {
+        path = GLib.build_filenamev([GLib.get_home_dir(), path]);
+        if (GLib.file_test(path, GLib.FileTest.IS_EXECUTABLE))
+            return path;
+    }
+    return null;
+}
 
 // ChatbotSettings class for managing chatbot configuration
 export class ChatbotSettings {
@@ -127,16 +172,18 @@ export class ChatbotSettings {
         return PROVIDERS[this._settings.provider]?.name ?? '';
     }
 
-    // What the AI may use: 'web', 'terminal', 'gnome' and 'mcp'. Nothing by default.
+    // What the AI may use. Nothing by default.
     get toolSources() {
         let tools = this._settings.tools;
-        return ['web', 'terminal', 'gnome', 'calendar', 'mcp'].filter(source => tools?.[source] === true);
+        return ['web', 'terminal', 'gnome', 'calendar', 'contacts', 'mail', 'updates', 'mcp']
+            .filter(source => tools?.[source] === true);
     }
 
     // What the AI could use, but is turned off: it tells the user so
     get toolSourcesOff() {
         let on = this.toolSources;
-        return ['web', 'terminal', 'gnome', 'calendar'].filter(source => !on.includes(source));
+        return ['web', 'terminal', 'gnome', 'calendar', 'contacts', 'mail', 'updates']
+            .filter(source => !on.includes(source));
     }
 
     // The models to choose from. None for a custom provider: its model is typed.
@@ -215,6 +262,8 @@ export class ChatbotAPI {
         let {protocol, endpoint, effectiveModel: model, apiKey} = this._settings;
         if (!protocol)
             return {content: null, error: 'Invalid provider'};
+        if (protocol === PROTOCOL_CLAUDE_CODE)
+            return this._askClaudeCode(model, messages, {tools, system}, signal);
         if (!endpoint)
             return {content: null, error: 'Invalid endpoint URL'};
 
@@ -233,6 +282,78 @@ export class ChatbotAPI {
             return parseResponse(protocol, status, text, model);
         } catch (e) {
             return {content: null, error: e.message};
+        }
+    }
+
+    // The `claude` command of the user answers, with the sign-in it has.
+    // Praya never sees that sign-in.
+    async _askClaudeCode(model, messages, options, signal) {
+        let program = findClaudeCode();
+        if (!program)
+            return {content: null, error: 'Claude Code was not found'};
+
+        let proc;
+        let timeout = 0;
+        let forget = () => {};
+        let clean = () => {};
+        try {
+            // Claude Code only uses tools it has as functions: a server that
+            // lists those of the chat, and writes down which it calls
+            let work = null;
+            let callsFile = null;
+            let mcpConfig = '';
+            if (options.tools?.length) {
+                work = GLib.dir_make_tmp('praya-chat-XXXXXX');
+                clean = () => removeFolder(work);
+                let toolsFile = GLib.build_filenamev([work, 'tools.json']);
+                callsFile = GLib.build_filenamev([work, 'calls.jsonl']);
+                mcpConfig = GLib.build_filenamev([work, 'mcp.json']);
+                writePrivate(toolsFile, JSON.stringify(cliTools(options.tools)));
+                writePrivate(mcpConfig, JSON.stringify(
+                    cliMcpConfig(CHAT_TOOLS_SERVER, toolsFile, callsFile)));
+            }
+            let {args, input} = buildCliRequest(model, messages, {...options, mcpConfig});
+            let launcher = new Gio.SubprocessLauncher({
+                flags: Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE |
+                    Gio.SubprocessFlags.STDERR_PIPE,
+            });
+            // So that the hook of Praya does not show it among the agents
+            launcher.setenv('PRAYA_CHAT', '1', true);
+            // A folder of its own: no project, so none of its instructions
+            let folder = GLib.build_filenamev([GLib.get_user_cache_dir(), 'praya', 'claude-code']);
+            GLib.mkdir_with_parents(folder, 0o700);
+            launcher.set_cwd(folder);
+            proc = launcher.spawnv([program, ...args]);
+
+            forget = signal?.onStop(() => proc.force_exit()) ?? (() => {});
+            timeout = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, REQUEST_TIMEOUT_SECONDS, () => {
+                timeout = 0;
+                proc.force_exit();
+                return GLib.SOURCE_REMOVE;
+            });
+            let [stdout, stderr] = await new Promise((resolve, reject) => {
+                proc.communicate_utf8_async(input, null, (p, result) => {
+                    try {
+                        let [, out, err] = p.communicate_utf8_finish(result);
+                        resolve([out, err]);
+                    } catch (e) {
+                        reject(e);
+                    }
+                });
+            });
+            let calls = [];
+            if (callsFile && GLib.file_test(callsFile, GLib.FileTest.EXISTS)) {
+                let [, bytes] = GLib.file_get_contents(callsFile);
+                calls = parseCliCalls(new TextDecoder().decode(bytes));
+            }
+            return parseCliResponse(proc.get_successful(), stdout ?? '', stderr ?? '', model, calls);
+        } catch (e) {
+            return {content: null, error: e.message};
+        } finally {
+            forget();
+            clean();
+            if (timeout)
+                GLib.source_remove(timeout);
         }
     }
 
@@ -531,7 +652,11 @@ export class ChatImages {
     async download(url) {
         if (!/^https?:\/\//.test(url))
             throw new Error('Not an address on the internet');
-        let session = new Soup.Session({timeout: REQUEST_TIMEOUT_SECONDS});
+        // Named: some servers (Wikimedia) refuse a client without a name
+        let session = new Soup.Session({
+            timeout: REQUEST_TIMEOUT_SECONDS,
+            user_agent: `Praya/${VERSION}`,
+        });
         let message = Soup.Message.new('GET', url);
         if (!message)
             throw new Error('Not an address');
@@ -544,6 +669,8 @@ export class ChatImages {
                 }
             });
         });
+        if (message.get_status() === 404 || message.get_status() === 410)
+            throw new Error(_('Image not found'));
         if (message.get_status() !== 200)
             throw new Error(`HTTP ${message.get_status()}`);
         let data = bytes.get_data() ?? new Uint8Array();

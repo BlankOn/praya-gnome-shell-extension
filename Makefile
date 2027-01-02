@@ -124,7 +124,7 @@ i18n: pot update-po build-mo
 # for the preferences/generator helpers. Requires a generated distro.js/py.
 test: distro
 	node --test
-	python3 -m unittest -v test_praya_preferences test_gen_distro test_gen_contributors test_praya_update_user test_praya_agent_hook test_praya_agent_mcp
+	python3 -m unittest -v test_praya_preferences test_gen_distro test_gen_contributors test_praya_update_user test_praya_agent_hook test_praya_agent_mcp test_praya_chat_tools
 
 # Run the test suite against the generic variant.
 test-generic:

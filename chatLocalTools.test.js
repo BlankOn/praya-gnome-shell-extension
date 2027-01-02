@@ -109,3 +109,45 @@ test('the answer of a looser search', async () => {
     assert.ok(text.startsWith('Nothing has "noctua-consolidated" as written.'));
     assert.ok(text.includes('With "noctua consolidated":\nFiles:\n- /home/me/Noctua Consolidated.xlsx'));
 });
+
+test('the tools of the shell: windows, workspaces and the screenshot', async () => {
+    const m = await import('./chatLocalTools.js');
+    const names = m.SHELL_TOOLS.map(tool => tool.name);
+    assert.deepEqual(names, ['gnome_search_files', 'gnome_list_windows', 'gnome_focus_window',
+        'gnome_move_window_to_workspace', 'gnome_close_window', 'gnome_switch_workspace',
+        'gnome_take_screenshot']);
+    for (const tool of m.SHELL_TOOLS) {
+        assert.equal(tool.source, 'gnome', tool.name);
+        assert.equal(tool.inputSchema.type, 'object', tool.name);
+        assert.equal(typeof tool.readOnly, 'boolean', tool.name);
+        assert.ok(m.isShellTool(tool.name));
+    }
+    assert.ok(!m.isShellTool('gnome_lock_screen'));
+    // Only looking needs no yes; closing, and a picture of the screen, need one each time
+    const by = Object.fromEntries(m.SHELL_TOOLS.map(tool => [tool.name, tool]));
+    assert.equal(by.gnome_list_windows.readOnly, true);
+    assert.equal(by.gnome_close_window.alwaysAsk, true);
+    assert.equal(by.gnome_take_screenshot.alwaysAsk, true);
+    assert.equal(by.gnome_take_screenshot.readOnly, false);
+    assert.equal(by.gnome_focus_window.readOnly, false);
+    // The chat gets out of the way for what is brought to the front
+    assert.ok(m.opensWindow('gnome_focus_window') && m.opensWindow('gnome_open_settings'));
+    assert.ok(!m.opensWindow('gnome_list_windows') && !m.opensWindow('gnome_close_window'));
+});
+
+test('formatWindows and workspaceIndex', async () => {
+    const { formatWindows, workspaceIndex } = await import('./chatLocalTools.js');
+    assert.equal(formatWindows([
+        { id: 7, title: 'Inbox  —\n Mail', app: 'Firefox', workspace: 1, focused: true, minimized: false },
+        { id: 9, title: '', app: '', workspace: 0, focused: false, minimized: true },
+    ], 3, 2), [
+        '- Inbox — Mail — Firefox (workspace 1, has the focus) [id 7]',
+        '- (no title) — unknown app (on all workspaces, minimized) [id 9]',
+        'Workspace 2 of 3 is shown.',
+    ].join('\n'));
+    assert.equal(formatWindows([], 1, 1), 'No window is open.\nWorkspace 1 of 1 is shown.');
+    assert.equal(workspaceIndex(1, 3), 0);
+    assert.equal(workspaceIndex(3, 3), 2);
+    for (const bad of [0, 4, -1, 1.5, '2', null, undefined])
+        assert.equal(workspaceIndex(bad, 3), -1, String(bad));
+});

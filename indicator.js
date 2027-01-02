@@ -25,7 +25,9 @@ import { ChatbotAPI, ChatHistoryFile, ChatbotSettings, ChatImages } from './chat
 import { chatRecord, chatToResume } from './chatHistory.js';
 import { voicePrompt } from './chatbotEndpoint.js';
 import {
-    SEARCH_TOOL, calendarDay, changesCalendar, formatSearch, opensWindow, searchTerms, foundAny, formatLooseSearch, searchQueries
+    SEARCH_TOOL, SCREENSHOT_TOOL, SHELL_TOOLS, calendarDay, changesCalendar, formatSearch,
+    formatWindows, isShellTool, opensWindow, searchTerms, foundAny, formatLooseSearch,
+    searchQueries, workspaceIndex,
 } from './chatLocalTools.js';
 import { ChatSession } from './chatSession.js';
 import {
@@ -62,7 +64,7 @@ import {
 import { panelStateForProgress } from './overviewLayout.js';
 import { MenuNotch, notchGeometry } from './menuNotch.js';
 import { menuHeights } from './menuLayout.js';
-import { resolveSearchUrl } from './searchEngine.js';
+import { resolveSearchUrl, typedAddress } from './searchEngine.js';
 
 export const PrayaIndicator = GObject.registerClass(
 class PrayaIndicator extends PanelMenu.Button {
@@ -2628,8 +2630,16 @@ class PrayaIndicator extends PanelMenu.Button {
         if (searchText === '')
             return;
 
-        // Applications are shown first, so Enter launches the same entry the
-        // results list shows first.
+        // The address of a website is the first row of the list, so Enter
+        // opens it, whatever else has that text in it (an app, contacts with
+        // that mail domain, files...)
+        let address = typedAddress(searchText);
+        if (address) {
+            this._openUrl(address);
+            return;
+        }
+
+        // Then applications, as in the list
         let matchedApps = this._getMatchedApps(searchText);
         if (matchedApps.length > 0) {
             this._launchAppFromData(matchedApps[0]);
@@ -2699,6 +2709,14 @@ class PrayaIndicator extends PanelMenu.Button {
         });
 
         let navItems = [];
+
+        // What was typed is the address of a website: opening it comes first
+        let address = typedAddress(query);
+        if (address) {
+            let addressItem = this._createWebSearchItem(query, address);
+            menuBox.add_child(addressItem);
+            navItems.push(addressItem);
+        }
 
         // Applications come from Praya itself, so pinning, the context menu
         // and the grid/list layout all keep working.
@@ -2912,7 +2930,8 @@ class PrayaIndicator extends PanelMenu.Button {
     }
 
     // A result row that hands the query to the user's browser / search engine.
-    _createWebSearchItem(query) {
+    // With @address it opens that website instead.
+    _createWebSearchItem(query, address = null) {
         let item = new St.BoxLayout({
             style_class: 'praya-menu-item',
             reactive: true,
@@ -2928,7 +2947,9 @@ class PrayaIndicator extends PanelMenu.Button {
         }));
 
         let label = new St.Label({
-            text: _('Search the web for “%s”').replace('%s', query),
+            text: address
+                ? _('Open %s in the web browser').replace('%s', query.trim())
+                : _('Search the web for “%s”').replace('%s', query),
             style_class: 'praya-menu-item-label',
             y_align: Clutter.ActorAlign.CENTER,
             x_expand: true,
@@ -2938,7 +2959,10 @@ class PrayaIndicator extends PanelMenu.Button {
 
         item._hasChildren = false;
         item._activateCallback = () => {
-            this._openWebSearch(query);
+            if (address)
+                this._openUrl(address);
+            else
+                this._openWebSearch(query);
         };
         connectClickHandler(item, () => {
             item._activateCallback();
@@ -3957,8 +3981,8 @@ class PrayaIndicator extends PanelMenu.Button {
         let sources = this._chatbotSettings.toolSources;
         let found = await listTools(sources);
         if (sources.includes('gnome')) {
-            found.tools = [SEARCH_TOOL,
-                ...found.tools.filter(tool => tool.name !== SEARCH_TOOL.name)];
+            found.tools = [...SHELL_TOOLS,
+                ...found.tools.filter(tool => !isShellTool(tool.name))];
         }
         return found;
     }
@@ -3966,6 +3990,16 @@ class PrayaIndicator extends PanelMenu.Button {
     async _callChatTool(api, id, name, args, signal) {
         if (name === SEARCH_TOOL.name)
             return this._searchForChat(args, signal);
+        if (isShellTool(name)) {
+            try {
+                let result = await this._shellToolForChat(name, args ?? {});
+                if (opensWindow(name) && !result.isError)
+                    this._chatOpenedWindow = true;
+                return result;
+            } catch (e) {
+                return { content: e.message, isError: true };
+            }
+        }
         // The provider's own search where it has one: it finds more than reading
         // the result pages of search engines, which praya-service does otherwise
         if (name === 'web_search' && api.searches && typeof args?.query === 'string') {
@@ -3991,6 +4025,112 @@ class PrayaIndicator extends PanelMenu.Button {
     }
 
     // What the search of the menu finds: files, settings...
+    // The windows that a user would count as such
+    _chatWindows() {
+        let tracker = Shell.WindowTracker.get_default();
+        return global.get_window_actors()
+            .map(actor => actor.meta_window)
+            .filter(w => w && !w.skip_taskbar &&
+                [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG].includes(w.get_window_type()))
+            .map(w => ({
+                window: w,
+                id: w.get_id(),
+                title: w.get_title() ?? '',
+                app: tracker.get_window_app(w)?.get_name() ?? '',
+                workspace: w.is_on_all_workspaces() ? 0 : (w.get_workspace()?.index() ?? 0) + 1,
+                focused: w.has_focus(),
+                minimized: w.minimized,
+            }));
+    }
+
+    // The tools that only the shell can run: windows, workspaces, the screen
+    async _shellToolForChat(name, args) {
+        let manager = global.workspace_manager;
+        let count = manager.get_n_workspaces();
+        let time = global.get_current_time();
+        if (name === 'gnome_list_windows') {
+            return {
+                content: formatWindows(this._chatWindows(), count,
+                    manager.get_active_workspace_index() + 1),
+                isError: false,
+            };
+        }
+        if (name === SCREENSHOT_TOOL.name)
+            return this._screenshotForChat();
+        if (name === 'gnome_switch_workspace') {
+            let index = workspaceIndex(args.workspace, count);
+            if (index < 0)
+                return { content: `There are ${count} workspaces.`, isError: true };
+            manager.get_workspace_by_index(index).activate(time);
+            return { content: `Workspace ${index + 1} is shown.`, isError: false };
+        }
+
+        let found = this._chatWindows().find(w => w.id === args.id);
+        if (!found)
+            return { content: 'There is no window with that id: see gnome_list_windows.', isError: true };
+        let title = found.title || found.app;
+        if (name === 'gnome_focus_window') {
+            Main.activateWindow(found.window);
+            return { content: `"${title}" is in front.`, isError: false };
+        }
+        if (name === 'gnome_move_window_to_workspace') {
+            let index = workspaceIndex(args.workspace, count);
+            if (index < 0)
+                return { content: `There are ${count} workspaces.`, isError: true };
+            found.window.change_workspace_by_index(index, false);
+            return { content: `"${title}" is on workspace ${index + 1}.`, isError: false };
+        }
+        if (name === 'gnome_close_window') {
+            found.window.delete(time);
+            return { content: `Asked "${title}" to close.`, isError: false };
+        }
+        return { content: 'There is no such tool.', isError: true };
+    }
+
+    // A picture of the screen without the chat on it, kept with the images of
+    // the chat, which only the user can read
+    async _screenshotForChat() {
+        let actor = this._chatWindow?.actor;
+        let opacity = actor?.opacity ?? 255;
+        let file = Gio.File.new_for_path(GLib.build_filenamev([
+            GLib.get_tmp_dir(), `praya-screen-${GLib.uuid_string_random()}.png`]));
+        try {
+            if (actor)
+                actor.opacity = 0;
+            // Until the screen is drawn without it
+            await new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
+                resolve();
+                return GLib.SOURCE_REMOVE;
+            }));
+            let stream = file.replace(null, false, Gio.FileCreateFlags.PRIVATE, null);
+            await new Promise((resolve, reject) => {
+                new Shell.Screenshot().screenshot(false, stream, (shooter, result) => {
+                    try {
+                        shooter.screenshot_finish(result);
+                        resolve();
+                    } catch (e) {
+                        reject(e);
+                    }
+                });
+            });
+            stream.close(null);
+            let path = new ChatImages().copy(file.get_path());
+            return {
+                content: 'The screenshot was taken: it follows as an image.',
+                isError: false,
+                images: [path],
+            };
+        } finally {
+            if (actor)
+                actor.opacity = opacity;
+            try {
+                file.delete(null);
+            } catch (_e) {
+                // Never written
+            }
+        }
+    }
+
     async _searchForChat(args, signal) {
         let terms = searchTerms(args?.query);
         if (terms.length === 0)

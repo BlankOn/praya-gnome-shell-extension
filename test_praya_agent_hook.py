@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import unittest
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -49,6 +50,24 @@ class DescribeTest(unittest.TestCase):
 
     def test_ends(self):
         self.assertEqual(describe('Stop')['state'], 'done')
+        self.assertEqual(describe('Stop', background_tasks=[])['state'], 'done')
+        self.assertEqual(describe('Stop', background_tasks='nonsense')['state'], 'done')
+
+    def test_a_turn_that_ends_with_work_in_the_background(self):
+        # Claude Code goes on by itself when that ends: it is not done yet
+        props = describe('Stop', background_tasks=[
+            {'id': '1', 'type': 'shell', 'status': 'completed', 'description': 'old'},
+            {'id': '2', 'type': 'shell', 'status': 'running', 'description': 'Build the stage',
+             'command': 'make'}])
+        self.assertEqual(props, {'state': 'running', 'activity': 'background',
+                                 'detail': 'Build the stage'})
+        # Whatever it calls what still runs, and without a description
+        props = describe('Stop', background_tasks=[{'type': 'subagent', 'status': 'in_progress'}])
+        self.assertEqual((props['state'], props['detail']), ('running', ''))
+        # All of it over
+        for status in ('completed', 'failed', 'killed', 'Cancelled'):
+            self.assertEqual(describe('Stop', background_tasks=[
+                {'type': 'shell', 'status': status}])['state'], 'done', status)
         self.assertEqual(describe('Interrupt')['state'], 'idle')
         self.assertEqual(describe('StopFailure')['state'], 'error')
         self.assertEqual(describe('SessionEnd'), 'remove')
@@ -72,6 +91,17 @@ class CommandTest(unittest.TestCase):
 
     def test_ancestors(self):
         self.assertEqual(hook.ancestors(os.getpid())[:2], [os.getpid(), os.getppid()])
+
+    def test_chat_of_praya_is_no_agent(self):
+        from unittest import mock
+
+        class Unread:
+            def read(self, *_args):
+                raise AssertionError('the event was read')
+
+        with mock.patch.dict(os.environ, {'PRAYA_CHAT': '1'}), \
+                mock.patch.object(sys, 'stdin', Unread()):
+            self.assertIsNone(hook.main())
 
     def test_silent_and_successful_whatever_happens(self):
         env = {**os.environ, 'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/nonexistent'}

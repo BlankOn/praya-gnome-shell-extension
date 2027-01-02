@@ -58,3 +58,53 @@ export function resolveSearchUrl(engine, customUrl, query) {
 
     return template + encoded;
 }
+
+// Endings that are far more often a file than a website, though some are
+// domains too: "notes.md" is to be found, not opened in the browser.
+const FILE_ENDINGS = new Set([
+    'txt', 'md', 'pdf', 'doc', 'docx', 'odt', 'rtf', 'xls', 'xlsx', 'ods', 'csv',
+    'ppt', 'pptx', 'odp', 'png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'ico',
+    'mp3', 'ogg', 'wav', 'flac', 'mp4', 'mkv', 'mov', 'avi', 'webm',
+    'zip', 'tar', 'gz', 'xz', 'bz', 'rar', 'iso', 'deb', 'rpm', 'apk', 'exe',
+    'py', 'js', 'ts', 'json', 'xml', 'yml', 'yaml', 'toml', 'ini', 'conf', 'log',
+    'sh', 'rs', 'go', 'java', 'cpp', 'css', 'html', 'htm', 'php', 'sql', 'lock',
+    'desktop', 'service', 'patch', 'diff', 'bak', 'tmp', 'po', 'mo',
+]);
+
+const ADDRESS = /^((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]+|localhost)(:\d{1,5})?([/?#]\S*)?$/i;
+
+/**
+ * What was typed, as the address of a website, when it is one: "google.com",
+ * "docs.gtk.org/gtk4", "localhost:3000", "192.168.1.1" or a whole
+ * "https://..." address.
+ *
+ * @param {string} text - what is in the search box
+ * @returns {string|null} the address to open, or null when it is something to search for
+ */
+export function typedAddress(text) {
+    let typed = String(text ?? '').trim();
+    if (typed === '' || /\s/.test(typed))
+        return null;
+    if (/^https?:\/\/[^/?#]+/i.test(typed))
+        return typed;
+
+    let match = ADDRESS.exec(typed);
+    if (!match)
+        return null;
+    let [, host, port, rest] = match;
+    if (host.toLowerCase() === 'localhost')
+        return `http://${typed}`;
+
+    let labels = host.split('.');
+    // A number of the local network, not a version such as 1.2.3
+    if (labels.every(label => /^\d+$/.test(label)))
+        return labels.length === 4 && labels.every(label => Number(label) <= 255) ? `http://${typed}` : null;
+
+    let ending = labels.at(-1).toLowerCase();
+    if (!/^[a-z]{2,}$/.test(ending))
+        return null;
+    // With a port or a path it is no file name
+    if (FILE_ENDINGS.has(ending) && !port && !rest)
+        return null;
+    return `https://${typed}`;
+}
