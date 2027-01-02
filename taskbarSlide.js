@@ -9,6 +9,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -18,6 +19,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 const NEARBY = 1.5;
 // How near a whole workspace the scrolling of the overview counts as done
 const SETTLED = 0.001;
+// How long the row that arrived stays, for its workspace to become the current one
+const SWITCH_WAIT_MS = 300;
 
 export class TaskbarSlide {
     /**
@@ -28,6 +31,8 @@ export class TaskbarSlide {
         this._group = null;
         this._inOverview = false;
         this._rows = new Map();
+        // Of each row: its workspace, and how far it is from its place
+        this._places = new Map();
 
         // Takes no room itself: the rows are drawn outside of it, over the
         // taskbar. In the same box, to get the same style from the panel.
@@ -122,6 +127,8 @@ export class TaskbarSlide {
                 translation_x: x + (rtl ? bar.get_width() - row.width : 0),
                 translation_y: y,
             });
+            if (row)
+                this._places.set(row, { workspace: desktop.workspace, distance: Math.hypot(x, y) });
         }
     }
 
@@ -166,6 +173,8 @@ export class TaskbarSlide {
                     (rtl ? bar.get_width() - row.width : 0),
                 translation_y: 0,
             });
+            if (row)
+                this._places.set(row, { workspace, distance: Math.abs(i - value) * distance });
         }
     }
 
@@ -184,8 +193,39 @@ export class TaskbarSlide {
         return bar;
     }
 
-    // The taskbar has the windows of the new workspace by now
+    // The workspace of the row that is nearest to its place
+    _arrived() {
+        let nearest = null;
+        for (let place of this._places.values()) {
+            if (!nearest || place.distance < nearest.distance)
+                nearest = place;
+        }
+        return nearest?.workspace ?? null;
+    }
+
+    // The taskbar takes over from the row that arrived. It must have the
+    // windows of that workspace by then, or those of the old one show for a
+    // frame: so it is made anew here, and where the workspace is not the
+    // current one yet, the row stays until it is.
     _finish() {
+        let manager = global.workspace_manager;
+        let arrived = this._arrived();
+        if (arrived && arrived !== manager.get_active_workspace() && !this._waited) {
+            this._waited = true;
+            // The desktops are gone: only the rows are left, where they are
+            this._groupIds?.forEach(id => this._group.disconnect(id));
+            this._groupIds = null;
+            this._group = null;
+            let done = () => this._guard(() => this._finish());
+            this._switchedId = manager.connect('active-workspace-changed', done);
+            this._waitId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SWITCH_WAIT_MS, () => {
+                this._waitId = 0;
+                done();
+                return GLib.SOURCE_REMOVE;
+            });
+            return;
+        }
+        this._taskbar.refresh();
         this._taskbar.settle();
         this._end();
     }
@@ -195,9 +235,17 @@ export class TaskbarSlide {
         this._groupIds = null;
         this._group = null;
         this._inOverview = false;
+        if (this._switchedId)
+            global.workspace_manager.disconnect(this._switchedId);
+        this._switchedId = 0;
+        if (this._waitId)
+            GLib.source_remove(this._waitId);
+        this._waitId = 0;
+        this._waited = false;
 
         this._rows.forEach(row => row.destroy());
         this._rows.clear();
+        this._places.clear();
         this._taskbar.opacity = 255;
     }
 }

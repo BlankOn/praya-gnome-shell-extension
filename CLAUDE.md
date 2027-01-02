@@ -264,8 +264,18 @@ it opens (`openingRadius()`), and `contentInsets()` keeps the content inside
 them. It relies on private parts of GNOME's `BoxPointer` (`_reposition`,
 `open`, `close`): check those for each GNOME version.
 
-Only one of these is open at a time: the chat and the list of agents tell
-**`openNotches.js`** (pure, tested) when they open, which closes the other.
+**`bannerNotch.js`** gives the banner of a notification the same shape, with
+a bell at its top. GNOME still shows and hides the banner: the shape follows
+where GNOME slides it (`bannerNotchLayout.js`, tested). While it slides the
+banner is laid out anew for each frame, so only its size and how far down it
+is are used. It relies on `_bannerBin` and `_banner` of GNOME's message tray:
+check those for each GNOME version. With the panel hidden or at the bottom the
+banner is GNOME's own.
+
+Only one of these is open at a time: the chat, the list of agents and the
+banner of a notification tell **`openNotches.js`** (pure, tested) when they
+open, which closes the others. The banner also closes an open menu of the
+panel, and goes away itself when the chat or the list of agents opens.
 
 **`menuNotch.js`** does the same for the Praya menu. It is then only as tall
 as its content (`_fitPanelHeight()` in `indicator.js`, calculated in
@@ -312,6 +322,9 @@ GNOME only does from three. **`taskbarSlide.js`** moves the taskbar along with
 the desktop while switching workspaces: outside of the overview by the
 desktops GNOME slides, in it by how far the workspaces are scrolled
 (`_workspaceAdjustment`, a private part of GNOME: check it for each version).
+When the slide ends the taskbar is made anew before it takes over, and where
+the workspace that arrived is not the current one yet, its row stays until it
+is (`_finish()`): otherwise the windows of the old workspace show for a frame.
 
 ## Preferences
 

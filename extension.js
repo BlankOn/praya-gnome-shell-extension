@@ -44,6 +44,7 @@ import { repairLeftoverPortal } from './sessionRepair.js';
 import { connectClickHandler } from './touch-helper.js';
 import { AgentService } from './agentService.js';
 import { AgentPill } from './agentPill.js';
+import { BannerNotch } from './bannerNotch.js';
 import { BarMenus } from './barMenu.js';
 import {
     POWER_INDICATOR_RETRY_MS,
@@ -846,9 +847,17 @@ export default class PrayaExtension extends Extension {
         if (enabled) {
             // All menus in the panel, except our own
             this._barMenus ??= new BarMenus(['praya-indicator']);
+            // The banner of a notification too
+            try {
+                this._bannerNotch ??= new BannerNotch();
+            } catch (e) {
+                log(`Praya: the banner keeps its own looks: ${e.message}`);
+            }
         } else {
             this._barMenus?.destroy();
             this._barMenus = null;
+            this._bannerNotch?.destroy();
+            this._bannerNotch = null;
         }
         this._applyPanelOpacity();
     }
@@ -3003,6 +3012,8 @@ export default class PrayaExtension extends Extension {
 
         this._barMenus?.destroy();
         this._barMenus = null;
+        this._bannerNotch?.destroy();
+        this._bannerNotch = null;
 
         this._agentPill?.destroy();
         this._agentPill = null;

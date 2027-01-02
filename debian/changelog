@@ -6,6 +6,11 @@ praya-gnome-shell-extension (0.1.61-1) sinambung; urgency=medium
     a screenshot included. The chat folds away for a screenshot, with a
     flash, and opens again.
   * Voice input: holding the left Super key no longer starts it.
+  * Next Gen Praya Preview: the banner of a notification grows out of the
+    top bar too, with a bell at its top. It closes whatever else is open
+    there.
+  * Taskbar: the windows of the workspace that was left no longer show for
+    a moment when a switch of workspaces ends.
   * Require praya-service 1.6.1, which can send mail.
 
  -- BlankOn Linux <blankon-dev@googlegroups.com>  Sat, 02 Jan 2027 20:04:10 +0700
