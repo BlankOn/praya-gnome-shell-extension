@@ -623,19 +623,22 @@ class PrayaChatView extends St.BoxLayout {
                 }));
             }
             for (const name of models) {
+                // The name at the left: a button puts its own label in the middle
                 const item = new St.Button({
-                    label: name,
+                    child: new St.Label({
+                        text: name, x_align: Clutter.ActorAlign.START, x_expand: true,
+                    }),
                     style_class: 'praya-chat-menu-item',
                     x_align: Clutter.ActorAlign.FILL,
+                    x_expand: true,
                     can_focus: true,
+                    accessible_name: name,
                 });
-                item.get_child().x_align = Clutter.ActorAlign.START;
                 if (provider === settings.provider && name === settings.effectiveModel)
                     item.add_style_class_name('praya-chat-menu-current');
                 item.connect('clicked', () => {
                     settings.chooseModel(name, provider);
                     button.label = settings.effectiveModel;
-                    this._providerLabel.text = settings.providerName;
                     this._hideModelMenu();
                     this.focusInput();
                 });
@@ -949,12 +952,6 @@ class PrayaChatView extends St.BoxLayout {
         this._updateAttachments();
 
         const bar = new St.BoxLayout({ style_class: 'praya-chat-bar', x_expand: true });
-        this._providerLabel = new St.Label({
-            text: settings.providerName,
-            style_class: 'praya-chat-provider',
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        bar.add_child(this._providerLabel);
         // The model, with the others to choose from: those of the provider,
         // and of the other providers that are set up
         const canChoose = settings.choices.reduce((n, choice) => n + choice.models.length, 0) > 1;

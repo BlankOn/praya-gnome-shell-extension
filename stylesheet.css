@@ -736,12 +736,7 @@
 
 .praya-chat-bar {
     spacing: 10px;
-    padding-left: 8px;
-}
-
-.praya-chat-provider {
-    font-weight: bold;
-    color: rgba(255, 255, 255, 0.8);
+    padding-left: 2px;
 }
 
 .praya-chat-model-button {

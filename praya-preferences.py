@@ -365,7 +365,7 @@ def _is_configured(config, provider):
 def _provider_title(config, provider):
     """The name of ``provider`` as listed: marked when it is set up."""
     name = PROVIDERS[provider]['name']
-    return f'{name} ✓' if _is_configured(config, provider) else name
+    return f'{name} 🔑' if _is_configured(config, provider) else name
 
 
 def _can_transcribe(config):

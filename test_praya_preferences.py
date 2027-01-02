@@ -530,7 +530,7 @@ class McpServersTest(unittest.TestCase):
         }
         ready = [p for p in prefs.PROVIDERS if prefs._is_configured(config, p)]
         self.assertEqual(ready, ['openai', 'openai-compatible'])
-        self.assertEqual(prefs._provider_title(config, 'openai'), 'ChatGPT ✓')
+        self.assertEqual(prefs._provider_title(config, 'openai'), 'ChatGPT 🔑')
         self.assertEqual(prefs._provider_title(config, 'deepseek'), 'DeepSeek')
         self.assertFalse(prefs._is_configured(config, 'nothing'))
 
