@@ -212,6 +212,8 @@ DEFAULT_CHATBOT_CONFIG = {
               'mcp': False},
     # Whether those run without asking the user each time.
     'autonomous': False,
+    # Whether the chat can be spoken to: it needs a key of OpenAI.
+    'voiceInput': False,
     # The language spoken to the voice input, '' to have it guessed.
     'voiceLanguage': '',
     # The key that opens the chat.
@@ -443,6 +445,9 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
             title=_('Praya Preferences'),
             **kwargs,
         )
+        # The icons of the extension, for the tab of the AI
+        Gtk.IconTheme.get_for_display(self.get_display()).add_search_path(
+            os.path.join(script_dir, 'assets'))
         # The tabs move to the bottom when they do not fit at the top
         is_macbook = _is_macbook()
         self.set_default_size(820 if is_macbook else 520, 680)
@@ -480,7 +485,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self.connect('close-request', self._on_close)
 
     # ==================================================================
-    # Page 1: Panel
+    # Page 1: Panel (the menu), and the page of the taskbar
     # ==================================================================
     def _build_panel_page(self):
         page = Adw.PreferencesPage(
@@ -488,8 +493,14 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
             icon_name='view-grid-symbolic',
         )
 
+        # What is in the top bar has a page of its own, after this one
+        taskbar_page = Adw.PreferencesPage(
+            title=_('Taskbar'),
+            icon_name='focus-top-bar-symbolic',
+        )
+
         # -- Start Button group (top) --
-        page.add(self._build_start_button_group())
+        taskbar_page.add(self._build_start_button_group())
 
         # -- Panel Options group --
         panel_group = Adw.PreferencesGroup(title=_('Panel Options'))
@@ -511,13 +522,16 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._columns_row.set_sensitive(self._services.get('appMenuLayout', 'grid') == 'grid')
         panel_group.add(self._columns_row)
 
+        # -- Taskbar Options group --
+        bar_group = Adw.PreferencesGroup(title=_('Taskbar Options'))
+
         # Position
         self._position_row = Adw.ComboRow(title=_('Position'))
         pos_model = Gtk.StringList.new([_('Top'), _('Bottom')])
         self._position_row.set_model(pos_model)
         self._position_row.set_selected(0 if self._services.get('panelPosition', 'top') == 'top' else 1)
         self._position_row.connect('notify::selected', self._on_position_changed)
-        panel_group.add(self._position_row)
+        bar_group.add(self._position_row)
 
         self._indicators_row = Adw.SwitchRow(
             title=_('Show app indicators'),
@@ -525,7 +539,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         )
         self._indicators_row.set_active(self._services.get('appIndicators', True))
         self._indicators_row.connect('notify::active', self._on_indicators_changed)
-        panel_group.add(self._indicators_row)
+        bar_group.add(self._indicators_row)
 
         self._indicator_limit_row = Adw.ComboRow(
             title=_('Number of app indicators'),
@@ -537,7 +551,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._indicator_limit_row.set_selected(limit - 1 if limit in (1, 2, 3) else 3)
         self._indicator_limit_row.set_sensitive(self._services.get('appIndicators', True))
         self._indicator_limit_row.connect('notify::selected', self._on_indicator_limit_changed)
-        panel_group.add(self._indicator_limit_row)
+        bar_group.add(self._indicator_limit_row)
 
         self._show_desktop_row = Adw.SwitchRow(
             title=_('Show the show desktop button'),
@@ -545,7 +559,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         )
         self._show_desktop_row.set_active(self._services.get('showDesktopButton', True))
         self._show_desktop_row.connect('notify::active', self._on_show_desktop_changed)
-        panel_group.add(self._show_desktop_row)
+        bar_group.add(self._show_desktop_row)
 
         self._previews_row = Adw.SwitchRow(
             title=_('Show workspace previews'),
@@ -553,7 +567,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         )
         self._previews_row.set_active(self._services.get('workspacePreviews', True))
         self._previews_row.connect('notify::active', self._on_previews_changed)
-        panel_group.add(self._previews_row)
+        bar_group.add(self._previews_row)
 
         self._monitor_workspaces_row = Adw.SwitchRow(
             title=_('Separate workspaces on each monitor'),
@@ -561,13 +575,13 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         )
         self._monitor_workspaces_row.set_active(self._services.get('monitorWorkspaces', True))
         self._monitor_workspaces_row.connect('notify::active', self._on_monitor_workspaces_changed)
-        panel_group.add(self._monitor_workspaces_row)
+        bar_group.add(self._monitor_workspaces_row)
 
         # Floating panel
         self._floating_row = Adw.SwitchRow(title=_('Floating panel'))
         self._floating_row.set_active(self._services.get('floatingPanel', True))
         self._floating_row.connect('notify::active', self._on_floating_changed)
-        panel_group.add(self._floating_row)
+        bar_group.add(self._floating_row)
 
         # Panel height
         self._height_row = Adw.SpinRow(
@@ -583,7 +597,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
             page_increment=5,
         ))
         self._height_row.connect('notify::value', self._on_height_changed)
-        panel_group.add(self._height_row)
+        bar_group.add(self._height_row)
 
         # Panel opacity
         self._opacity_row = Adw.SpinRow(
@@ -604,9 +618,10 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         # Connect after setting the initial value so opening Preferences does
         # not save a spurious change to services.json.
         self._opacity_row.connect('notify::value', self._on_opacity_changed)
-        panel_group.add(self._opacity_row)
+        bar_group.add(self._opacity_row)
 
         page.add(panel_group)
+        taskbar_page.add(bar_group)
 
         # -- Search group --
         search_group = Adw.PreferencesGroup(
@@ -658,7 +673,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._hover_rows['showDesktopHoverActivate'].set_sensitive(
             self._services.get('showDesktopButton', True))
 
-        page.add(hover_group)
+        taskbar_page.add(hover_group)
 
         # -- Performance group --
         perf_group = Adw.PreferencesGroup(title=_('Performance'))
@@ -679,6 +694,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         page.add(next_gen_group)
 
         self.add(page)
+        self.add(taskbar_page)
 
     # ==================================================================
     # Panel — Start Button group
@@ -876,7 +892,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
     # ==================================================================
     def _build_macbook_page(self):
         page = Adw.PreferencesPage(
-            title=_('Macbook Settings'),
+            title=_('Macbook'),
             icon_name='computer-symbolic',
         )
 
@@ -979,11 +995,10 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         # -- Artificial Intelligence, on a page of its own --
         ai_page = Adw.PreferencesPage(
             title=_('AI'),
-            icon_name='applications-science-symbolic',
+            icon_name='agent-robot-symbolic',
         )
         ai_group = Adw.PreferencesGroup(
             title=_('Artificial Intelligence'),
-            description=_('(Experimental)'),
         )
 
         self._ai_enable_row = Adw.SwitchRow(title=_('Enable'))
@@ -1069,21 +1084,29 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._update_mcp_rows()
         tools_group.add(self._mcp_row)
 
-        # Without asking before each use
-        autonomous_row = Adw.SwitchRow(title=_('Autonomous'))
-        autonomous_row.set_active(self._chatbot.get('autonomous') is True)
-        autonomous_row.connect('notify::active', self._on_ai_autonomous_changed)
-        tools_group.add(autonomous_row)
-
         key_titles = {'Right Super': _('Right Super'), 'Right Alt': _('Right Alt'),
                       'Right Ctrl': _('Right Ctrl')}
-        key_row = Adw.ComboRow(title=_('AI Key'))
+        # How the chat is opened, asks and is spoken to: no tools, so a group
+        # of their own
+        input_group = Adw.PreferencesGroup(title=_('Chat'))
+        key_row = Adw.ComboRow(title=_('AI Hot Key'))
         key_row.set_model(Gtk.StringList.new([key_titles[name] for _code, name in CHAT_KEYS]))
         key_codes = [code for code, _name in CHAT_KEYS]
         key_now = self._chatbot.get('chatKey')
         key_row.set_selected(key_codes.index(key_now) if key_now in key_codes else 0)
         key_row.connect('notify::selected', self._on_ai_key_changed)
-        tools_group.add(key_row)
+        input_group.add(key_row)
+
+        # Without asking before each use of a tool
+        autonomous_row = Adw.SwitchRow(title=_('Autonomous'))
+        autonomous_row.set_active(self._chatbot.get('autonomous') is True)
+        autonomous_row.connect('notify::active', self._on_ai_autonomous_changed)
+        input_group.add(autonomous_row)
+
+        voice_switch = Adw.SwitchRow(title=_('Voice Input'))
+        voice_switch.set_active(self._chatbot.get('voiceInput') is True)
+        voice_switch.connect('notify::active', self._on_ai_voice_input_changed)
+        input_group.add(voice_switch)
 
         voice_row = Adw.ComboRow(title=_('Voice Language'))
         voice_row.set_model(Gtk.StringList.new(
@@ -1092,9 +1115,13 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         current = self._chatbot.get('voiceLanguage')
         voice_row.set_selected(codes.index(current) if current in codes else 0)
         voice_row.connect('notify::selected', self._on_ai_voice_language_changed)
-        tools_group.add(voice_row)
+        # Only of use while the voice input is on
+        voice_row.set_visible(voice_switch.get_active())
+        self._voice_language_row = voice_row
+        input_group.add(voice_row)
 
         ai_page.add(tools_group)
+        ai_page.add(input_group)
 
         page.add(posture_group)
 
@@ -1383,6 +1410,11 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
 
     def _on_ai_key_changed(self, row, _pspec):
         self._chatbot['chatKey'] = CHAT_KEYS[row.get_selected()][0]
+        self._save_chatbot()
+
+    def _on_ai_voice_input_changed(self, row, _pspec):
+        self._chatbot['voiceInput'] = row.get_active()
+        self._voice_language_row.set_visible(row.get_active())
         self._save_chatbot()
 
     def _on_ai_voice_language_changed(self, row, _pspec):

@@ -138,7 +138,7 @@ when nothing was found, and so does the right Super key, when it is pressed
 (`_setupChatKey()` in `extension.js`: `grab_accelerator()` of the key alone;
 where that fails Mutter's `locate-pointer-key`, which only tells a tap when the
 key is let go). A tap closes an open chat. The key can be the right Alt or
-Ctrl instead (`chatKey` in `chatbot.json`, "AI Key" in the preferences): as
+Ctrl instead (`chatKey` in `chatbot.json`, "AI Hot Key" in the preferences): as
 those are held for shortcuts, they only act when tapped alone. That key also brings back a chat that was closed; the start button
 and the left Super key always open the menu.
 
@@ -172,7 +172,9 @@ and the left Super key always open the menu.
   one of those, or after a window showed up while a tool ran. After a
   tool that adds, changes or removes an event the calendar app is shown, on
   the day of the event.
-- **`chatVoice.js`**: pure, tested: the timing of the voice input. praya-service
+- **`chatVoice.js`**: pure, tested: the timing of the voice input, which is
+  off unless `voiceInput` in `chatbot.json` is on ("Voice Input" in the
+  preferences). praya-service
   records (`RecordStart`, `RecordStop`, the signal `RecordLevel`), the shell
   sends the file to OpenAI for the text (`transcribe()` in `chatbot.js`, which
   needs the key of OpenAI whatever provider the chat uses) and sends that as
@@ -238,7 +240,7 @@ drawing, as that crashed the shell.
 
 The real notch and corners are a little smaller than the system says
 (`NOTCH_EXCESS` and `CORNER_EXCESS` in `notch.js`, measured on one MacBook
-Air). "Macbook Settings" in the preferences adds the user's own pixels to that
+Air). "Macbook" in the preferences adds the user's own pixels to that
 (`adjustNotch()`, 0 is the default). That page is only there on a MacBook Pro or
 Air (`_is_macbook()`, which looks where fastfetch does).
 

@@ -146,3 +146,19 @@ test('an image or a file on a line of its own', async () => {
     assert.deepEqual(blocks[5].links.map(l => l.url), ['https://example.org', 'https://example.org/i.png']);
     assert.ok(blocks[5].markup.includes('[not a file](relative/path.txt)'));
 });
+
+test('files with spaces in their name, and files in a sentence', async () => {
+    const { parseMarkdown } = await import('./chatMarkdown.js');
+    let blocks = parseMarkdown([
+        '- [Copy of FS.xlsx](</home/me/Downloads/Copy of FS - Nov 26(1).xlsx>)',
+        '- [Copy](/home/me/Downloads/Copy%20of%20FS%281%29.xlsx)',
+        '![shot](<~/Pictures/My shot.png>)',
+        'It is in [the folder](/home/me/Downloads) or [here](</home/me/My Files/a.txt>).',
+    ].join('\n'));
+    assert.deepEqual(blocks.map(b => b.type), ['file', 'file', 'image', 'text']);
+    assert.equal(blocks[0].target, '/home/me/Downloads/Copy of FS - Nov 26(1).xlsx');
+    assert.equal(blocks[1].target, '/home/me/Downloads/Copy%20of%20FS%281%29.xlsx');
+    assert.equal(blocks[2].target, '~/Pictures/My shot.png');
+    // In a sentence a file is no link: its label could hide what opens
+    assert.deepEqual(blocks[3].links, []);
+});

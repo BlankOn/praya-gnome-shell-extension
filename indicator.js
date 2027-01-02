@@ -25,7 +25,7 @@ import { ChatbotAPI, ChatHistoryFile, ChatbotSettings, ChatImages } from './chat
 import { chatRecord } from './chatHistory.js';
 import { voicePrompt } from './chatbotEndpoint.js';
 import {
-    SEARCH_TOOL, calendarDay, changesCalendar, formatSearch, opensWindow, searchTerms,
+    SEARCH_TOOL, calendarDay, changesCalendar, formatSearch, opensWindow, searchTerms, foundAny, formatLooseSearch, searchQueries
 } from './chatLocalTools.js';
 import { ChatSession } from './chatSession.js';
 import {
@@ -3925,7 +3925,7 @@ class PrayaIndicator extends PanelMenu.Button {
         let settings = this._chatbotSettings;
         return {
             get available() {
-                return !!settings.voiceKey;
+                return settings.voiceInput && !!settings.voiceKey;
             },
             start: onLevel => startRecording(onLevel),
             stop: keep => stopRecording(keep),
@@ -3991,10 +3991,26 @@ class PrayaIndicator extends PanelMenu.Button {
         let sections = [];
         try {
             let providers = this._getSearchProviders();
-            await providers.query(terms, cancellable, section => sections.push(section));
+            let search = async words => {
+                let found = [];
+                await providers.query(words, cancellable, section => found.push(section));
+                return found;
+            };
+            // As asked first; a name said differently than it is written is
+            // found by its words, then by each of them alone
+            let [asked, ...looser] = searchQueries(args?.query);
+            sections = await search(asked);
             if (!providers.available)
                 return { content: 'The search of the desktop is not available.', isError: true };
-            return { content: formatSearch(sections), isError: false };
+            if (foundAny(sections) || looser.length === 0)
+                return { content: formatSearch(sections), isError: false };
+            // All at once: a slow provider is waited for only once
+            let tries = (await Promise.all(looser.map(async words =>
+                ({ terms: words, sections: await search(words) }))))
+                .filter(({ sections: found }) => foundAny(found));
+            // All the words together is the best there is: no need for less
+            let best = tries.find(({ terms: words }) => words.length > 1);
+            return { content: formatLooseSearch(asked, best ? [best] : tries), isError: false };
         } catch (e) {
             return { content: e.message, isError: true };
         } finally {

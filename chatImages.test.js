@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 import {
     cleanImages, clipboardImageType, fileName, fitImage, imageExtension, imageFiles, imageType,
-    localPath, usedImages,
+    localPath, localPaths, usedImages,
 } from './chatImages.js';
 
 test('the type of an image by its name', () => {
@@ -63,4 +63,15 @@ test('the images that are still used', () => {
     assert.deepEqual([...used].sort(), ['/i/1.png', '/i/2.png']);
     assert.deepEqual(cleanImages(['/a.png', 'b.png', 3, null]), ['/a.png']);
     assert.deepEqual(cleanImages('x'), []);
+});
+
+test('the files a link may mean', () => {
+    assert.deepEqual(localPaths('/home/me/Copy%20of%20FS%281%29.xlsx', '/home/me'),
+        ['/home/me/Copy%20of%20FS%281%29.xlsx', '/home/me/Copy of FS(1).xlsx']);
+    assert.deepEqual(localPaths('/home/me/plain.txt', '/home/me'), ['/home/me/plain.txt']);
+    assert.deepEqual(localPaths('file:///home/me/a%20b.txt', '/home/me'), ['/home/me/a b.txt']);
+    assert.deepEqual(localPaths('/home/me/100%.txt', '/home/me'), ['/home/me/100%.txt']);
+    // Not out of where it says it is
+    assert.deepEqual(localPaths('/home/me/%2E%2E/x', '/home/me'), ['/home/me/%2E%2E/x']);
+    assert.deepEqual(localPaths('https://example.org/a.png', '/home/me'), []);
 });

@@ -161,6 +161,12 @@ export class ChatbotSettings {
         return voiceLanguage(this._settings);
     }
 
+    // Whether the chat can be spoken to. Off by default: it needs a key of
+    // OpenAI, which not everyone has.
+    get voiceInput() {
+        return this._settings.voiceInput === true;
+    }
+
     // The key for the voice input, which is of OpenAI whatever the chat uses
     get voiceKey() {
         return resolveApiKey(this._settings, TRANSCRIBE_PROVIDER) || '';

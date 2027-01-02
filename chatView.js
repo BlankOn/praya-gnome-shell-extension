@@ -16,7 +16,7 @@ import St from 'gi://St';
 import { Spinner } from 'resource:///org/gnome/shell/ui/animation.js';
 
 import {
-    MAX_IMAGES, clipboardImageType, fileName, fitImage, imageFiles, localPath,
+    MAX_IMAGES, clipboardImageType, fileName, fitImage, imageFiles, localPaths,
 } from './chatImages.js';
 import { parseMarkdown, revealHidden } from './chatMarkdown.js';
 import { bars, holdWidth, isTap, pushLevel, waveBars } from './chatVoice.js';
@@ -185,6 +185,13 @@ class PrayaMessageText extends St.Label {
         return null;
     }
 });
+
+// The file on this computer that a link of an answer means: the one that is
+// there, of what it may mean. '' when it is no file.
+function filePath(target) {
+    const paths = localPaths(target, GLib.get_home_dir());
+    return paths.find(path => GLib.file_test(path, GLib.FileTest.EXISTS)) ?? paths[0] ?? '';
+}
 
 function openLink(url) {
     try {
@@ -1121,7 +1128,7 @@ class PrayaChatView extends St.BoxLayout {
     }
 
     _imageBlock({ target, label }) {
-        const path = localPath(target, GLib.get_home_dir());
+        const path = filePath(target);
         if (path) {
             return this._picture(path) ?? new MessageText({
                 text: `${label || fileName(path)} (${path})`, style_class: 'praya-chat-text',
@@ -1165,7 +1172,7 @@ class PrayaChatView extends St.BoxLayout {
 
     // A file to hand over: a click opens it
     _fileBlock({ target, label }) {
-        const path = localPath(target, GLib.get_home_dir());
+        const path = filePath(target);
         const file = path ? Gio.File.new_for_path(path) : null;
         let info = null;
         try {

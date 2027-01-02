@@ -16,9 +16,18 @@ const CODE_BACKGROUND = '#3a3a3e';
 const HEADING_SIZES = ['x-large', 'large', 'medium'];
 
 // In this order: nothing inside code is formatted
+// What a link points to: as it is, or between < and > when it has spaces
+function target(starts) {
+    return `(?:<(?:${starts})[^<>\\n]*>|(?:${starts})[^\\s()<>]*(?:\\([^\\s()]*\\)[^\\s()]*)*)`;
+}
+// A file on this computer
+const FILE = target('file://|~?/');
+
 const INLINE = new RegExp([
     '(?<ticks>`+)(?<code>[^`]|[^`][\\s\\S]*?[^`])\\k<ticks>(?!`)',
-    '\\[(?<label>[^\\[\\]\\n]+)\\]\\((?<href>(?:https?://|mailto:)[^\\s()]*(?:\\([^\\s()]*\\)[^\\s()]*)*)\\)',
+    // Not to a file: its label could hide what a click opens. A file is
+    // shown with its name and place, when alone on a line.
+    `\\[(?<label>[^\\[\\]\\n]+)\\]\\((?<href>${target('https?://|mailto:')})\\)`,
     '(?<url>https?://[^\\s<>"`*]+)',
     '(?<strong>\\*\\*|__)(?=\\S)(?<bold>[\\s\\S]*?\\S)\\k<strong>',
     '(?<![\\w*])\\*(?=[^\\s*])(?<star>[^*\\n]*[^\\s*])\\*(?![\\w*])',
@@ -28,11 +37,16 @@ const INLINE = new RegExp([
 
 // `![label](target)` or `[label](file)` alone on a line, also as an item of a
 // list. An image may be on the internet; a file is on this computer.
-const SHOWN = new RegExp('^\\s*(?:[-*+]\\s+|\\d{1,9}[.)]\\s+)?(?:' +
-    '(?<image>!)\\[(?<label>[^\\[\\]\\n]*)\\]\\((?<target>(?:https?://|file://|~?/)[^\\s()]*(?:\\([^\\s()]*\\)[^\\s()]*)*)\\)' +
+const SHOWN = new RegExp(`^\\s*(?:[-*+]\\s+|\\d{1,9}[.)]\\s+)?(?:` +
+    `(?<image>!)\\[(?<label>[^\\[\\]\\n]*)\\]\\((?<target>${target('https?://|file://|~?/')})\\)` +
     ')\\s*$');
 const HANDED = new RegExp('^\\s*(?:[-*+]\\s+|\\d{1,9}[.)]\\s+)?' +
-    '\\[(?<label>[^\\[\\]\\n]+)\\]\\((?<target>(?:file://|~?/)[^\\s()]*(?:\\([^\\s()]*\\)[^\\s()]*)*)\\)\\s*$');
+    `\\[(?<label>[^\\[\\]\\n]+)\\]\\((?<target>${FILE})\\)\\s*$`);
+
+// Without the brackets that a target with spaces is written in
+function bare(text) {
+    return text.startsWith('<') && text.endsWith('>') ? text.slice(1, -1) : text;
+}
 
 export function escapeMarkup(text) {
     return text
@@ -83,7 +97,7 @@ function inline(out, text, depth = 0) {
             out.tag(`<span font_family="monospace" foreground="${CODE_COLOR}" background="${CODE_BACKGROUND}">`,
                 '</span>', () => out.text(`\u00a0${g.code.trim()}\u00a0`));
         } else if (g.href !== undefined) {
-            out.link(g.href, () => out.text(g.label));
+            out.link(bare(g.href), () => out.text(g.label));
         } else if (g.url !== undefined) {
             // The end of the sentence is not part of it
             let url = g.url.replace(/[.,;:!?'\])]+$/, end =>
@@ -178,8 +192,8 @@ export function parseMarkdown(text) {
             if (shown) {
                 end();
                 blocks.push(shown.groups.image
-                    ? { type: 'image', target: shown.groups.target, label: shown.groups.label.trim() }
-                    : { type: 'file', target: shown.groups.target, label: shown.groups.label.trim() });
+                    ? { type: 'image', target: bare(shown.groups.target), label: shown.groups.label.trim() }
+                    : { type: 'file', target: bare(shown.groups.target), label: shown.groups.label.trim() });
             } else {
                 lines.push(line);
             }

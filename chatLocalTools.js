@@ -17,11 +17,19 @@ export const SEARCH_TOOL = {
         'Find files and folders on the computer by name (and by what is in them, where ' +
         'that is indexed), the way the search of the desktop does. It also finds ' +
         'settings and other things apps offer. Much faster than `find` in a terminal: ' +
-        'use this first.',
+        'use this first. Names are matched word by word: give the words with spaces ' +
+        'between them, as the user may say a name differently than it is written ' +
+        '("noctua-consolidated" for "Noctua Consolidated FS.xlsx"). Dashes, underscores ' +
+        'and capitals do not matter, and when nothing has all the words, what has some ' +
+        'of them is given. Before saying that something is not there, search again with ' +
+        'fewer words or another spelling.',
     inputSchema: {
         type: 'object',
         properties: {
-            query: { type: 'string', description: 'Words of the name, or of the content.' },
+            query: {
+                type: 'string',
+                description: 'Words of the name, or of the content, with spaces between them.',
+            },
         },
         required: ['query'],
     },
@@ -113,4 +121,63 @@ export function calendarDay(args) {
         Number(match[3]) < 1 || Number(match[3]) > 31)
         return '';
     return `${match[1]}-${match[2]}-${match[3]}`;
+}
+
+// Of a looser search: the words tried alone, and how short one may be
+const MAX_LOOSE_WORDS = 3;
+const MIN_LOOSE_WORD = 3;
+
+/**
+ * What to search for, from exact to loose: the next is only tried when the one
+ * before found nothing. A name is often said differently than it is written:
+ * with a dash for a space, or as one word of several.
+ *
+ * @param {string} query - as the model gave it
+ * @returns {string[][]} lists of terms, without doubles
+ */
+export function searchQueries(query) {
+    const given = searchTerms(query);
+    // Apart at what is no letter or digit, and where a capital starts a word
+    const words = String(query ?? '')
+        .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2')
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter(Boolean);
+    const loose = [...new Set(words.map(word => word.toLowerCase()))]
+        .filter(word => [...word].length >= MIN_LOOSE_WORD)
+        .sort((a, b) => b.length - a.length)
+        .slice(0, MAX_LOOSE_WORDS);
+    const out = [];
+    const seen = new Set();
+    for (const terms of [given, words, ...words.length > 1 ? loose.map(word => [word]) : []]) {
+        const key = terms.join(' ').toLowerCase();
+        if (terms.length === 0 || seen.has(key))
+            continue;
+        seen.add(key);
+        out.push(terms);
+    }
+    return out;
+}
+
+/** Whether a search gave something that formatSearch() shows. */
+export function foundAny(sections) {
+    return (sections ?? []).some(section => !section?.isSystemAction &&
+        (section?.results ?? []).some(result => result?.name || result?.id));
+}
+
+/**
+ * The answer of the tool, when the search as asked found nothing but a looser
+ * one did.
+ *
+ * @param {string[]} asked - the terms as given
+ * @param {object[]} tries - {terms, sections} of each looser search that found
+ *   something
+ */
+export function formatLooseSearch(asked, tries) {
+    if (tries.length === 0)
+        return 'Nothing was found.';
+    const lines = [`Nothing has "${short(asked.join(' '))}" as written. The closest by name:`];
+    for (const { terms, sections } of tries)
+        lines.push('', `With "${short(terms.join(' '))}":`, formatSearch(sections));
+    lines.push('', 'Pick what the user most likely means. If several fit, ask which.');
+    return lines.join('\n');
 }

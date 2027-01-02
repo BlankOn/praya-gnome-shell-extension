@@ -91,6 +91,29 @@ export function localPath(target, home) {
     return text;
 }
 
+/**
+ * The files that a link of an answer may mean, the likeliest first. A model
+ * often writes a space in a plain path as %20, as a link cannot have spaces.
+ *
+ * @returns {string[]} paths; empty when it is no file on this computer
+ */
+export function localPaths(target, home) {
+    const path = localPath(target, home);
+    if (!path)
+        return [];
+    const found = [path];
+    if (!String(target).startsWith('file://') && path.includes('%')) {
+        try {
+            const decoded = localPath(decodeURIComponent(path), home);
+            if (decoded && decoded !== path)
+                found.push(decoded);
+        } catch (e) {
+            // A % of the name itself
+        }
+    }
+    return found;
+}
+
 /** @returns {string} the name of a file, without its folders */
 export function fileName(path) {
     return String(path ?? '').replace(/\/+$/, '').split('/').pop() ?? '';
