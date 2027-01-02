@@ -644,6 +644,9 @@ msgstr "Lisensi"
 msgid "Contributors"
 msgstr "Kontributor"
 
+msgid "Credits"
+msgstr "Kredit"
+
 #: praya-preferences.py:1139
 msgid "API Key (optional)"
 msgstr "Kunci API (opsional)"
@@ -1010,6 +1013,12 @@ msgstr "di latar belakang: %s"
 
 msgid "working in the background"
 msgstr "bekerja di latar belakang"
+
+msgid "Send this mail?"
+msgstr "Kirim surel ini?"
+
+msgid "Open as Draft"
+msgstr "Buka sebagai Draf"
 
 #~ msgid "Icon size"
 #~ msgstr "Ukuran ikon"

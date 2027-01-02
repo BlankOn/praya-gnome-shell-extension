@@ -10,9 +10,15 @@ any other provider (asking the user first where it has to).
 PRAYA_CHAT_TOOLS names the file with the tools, PRAYA_CHAT_CALLS the file the
 calls are added to, one JSON object on each line.
 
+The command line of Claude Code takes no images, so this server also shows
+those of the chat: PRAYA_CHAT_IMAGES names a file with their paths, as a JSON
+list, and the function look_at_image answers with the image of a number. No
+other file is ever read for it.
+
 SPDX-License-Identifier: GPL-2.0-or-later
 """
 
+import base64
 import json
 import os
 import sys
@@ -24,6 +30,56 @@ QUEUED = (
     'with the result. Call what else you need now, then end your turn with a short '
     'text or none. Do not guess the result, and do not call this again.'
 )
+
+
+LOOK = 'look_at_image'
+IMAGE_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+               '.gif': 'image/gif', '.webp': 'image/webp'}
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+
+def load_images(path):
+    """The files of the images of the chat. Nothing when there are none."""
+    try:
+        with open(path, encoding='utf-8') as source:
+            images = json.load(source)
+    except (OSError, ValueError, TypeError):
+        return []
+    return [image for image in images if isinstance(image, str)] if isinstance(images, list) else []
+
+
+def look_tool(count):
+    return {
+        'name': LOOK,
+        'description': 'Look at an image of the conversation, by its number in "images" '
+                       'of a turn (1 to %d). It answers at once with the image.' % count,
+        'inputSchema': {
+            'type': 'object',
+            'properties': {'number': {'type': 'integer', 'minimum': 1, 'maximum': count}},
+            'required': ['number'],
+        },
+    }
+
+
+def look(images, arguments):
+    """The content of a tools/call result: the image, or why not."""
+    def failed(text):
+        return {'content': [{'type': 'text', 'text': text}], 'isError': True}
+
+    number = arguments.get('number') if isinstance(arguments, dict) else None
+    if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= len(images):
+        return failed('There are %d images: give the number of one.' % len(images))
+    path = images[number - 1]
+    kind = IMAGE_TYPES.get(os.path.splitext(path)[1].lower())
+    try:
+        if not kind or os.path.getsize(path) > MAX_IMAGE_BYTES:
+            return failed('That image cannot be shown.')
+        with open(path, 'rb') as source:
+            data = source.read(MAX_IMAGE_BYTES + 1)
+    except OSError:
+        return failed('That image is not there any more.')
+    return {'content': [{'type': 'image', 'data': base64.b64encode(data).decode('ascii'),
+                         'mimeType': kind}], 'isError': False}
 
 
 def load_tools(path):
@@ -55,7 +111,7 @@ def queue_call(path, name, arguments):
         target.write(line + '\n')
 
 
-def answer(message, tools_path, calls_path):
+def answer(message, tools_path, calls_path, images_path=''):
     """The reply to one message, or None for what needs none."""
     if not isinstance(message, dict):
         return None
@@ -75,10 +131,13 @@ def answer(message, tools_path, calls_path):
         })
     if method == 'ping':
         return result({})
+    images = load_images(images_path) if images_path else []
     if method == 'tools/list':
-        return result({'tools': load_tools(tools_path)})
+        return result({'tools': load_tools(tools_path) + ([look_tool(len(images))] if images else [])})
     if method == 'tools/call':
         name = params.get('name')
+        if name == LOOK and images:
+            return result(look(images, params.get('arguments')))
         if name not in {tool['name'] for tool in load_tools(tools_path)}:
             return result({'content': [{'type': 'text', 'text': f'No tool named {name}'}],
                            'isError': True})
@@ -103,7 +162,7 @@ def main():
             message = json.loads(line)
         except ValueError:
             continue
-        reply = answer(message, tools_path, calls_path)
+        reply = answer(message, tools_path, calls_path, os.environ.get('PRAYA_CHAT_IMAGES', ''))
         if reply is not None:
             sys.stdout.write(json.dumps(reply) + '\n')
             sys.stdout.flush()

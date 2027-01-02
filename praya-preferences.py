@@ -38,8 +38,19 @@ from distro import (
 # Contributor list (generated from git history by tools/gen-contributors.py).
 from contributors import CONTRIBUTORS
 
+# Work of others that Praya or praya-service has taken in: what it is called,
+# who made it, under which license, and where it is
+CREDITS = [
+    {
+        'name': 'linux-gnome-mcp',
+        'author': 'Maruf Bepary',
+        'license': 'MIT',
+        'url': 'https://github.com/mbeps/linux-gnome-mcp',
+    },
+]
+
 # -- Keep in sync with constants.js -------------------------------------------
-VERSION = '0.1.60'
+VERSION = '0.1.62'
 
 # -- Keep in sync with PROVIDERS in chatbotEndpoint.js -------------------------
 # Custom providers send requests to a user-supplied base URL and model, stored
@@ -1461,6 +1472,22 @@ class PrayaPreferencesWindow(Adw.ApplicationWindow):
                 )
                 contributors_group.add(row)
             page.add(contributors_group)
+
+        # Work of others that was taken in
+        if CREDITS:
+            credits_group = Adw.PreferencesGroup(title=_('Credits'))
+            for credit in CREDITS:
+                row = Adw.ActionRow(
+                    title=credit['name'],
+                    subtitle=GLib.markup_escape_text(
+                        '%s, %s' % (credit['author'], credit['license'])),
+                    activatable=True,
+                )
+                row.add_suffix(Gtk.Image.new_from_icon_name('web-browser-symbolic'))
+                row.connect('activated', lambda _row, url=credit['url']:
+                            Gtk.show_uri(self.get_root(), url, 0))
+                credits_group.add(row)
+            page.add(credits_group)
 
         self.add(page)
 

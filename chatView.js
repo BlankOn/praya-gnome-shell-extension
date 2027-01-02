@@ -20,7 +20,7 @@ import {
     MAX_IMAGES, clipboardImageType, fileName, fitImage, imageFiles, localPaths,
 } from './chatImages.js';
 import { parseMarkdown, revealHidden } from './chatMarkdown.js';
-import { bars, holdWidth, isTap, pushLevel, waveBars } from './chatVoice.js';
+import { bars, countsAsHold, holdWidth, isTap, pushLevel, waveBars } from './chatVoice.js';
 import { enableTouchScroll, lockHorizontalScroll } from './touch-helper.js';
 import { _ } from './translations.js';
 
@@ -260,7 +260,7 @@ class PrayaChatView extends St.BoxLayout {
      * @param {Function} o.onNew - to start another one
      * @param {object} o.history - of the past ones: {list(), open(id), remove(id)}
      */
-    _init({ session, settings, width, height, onClose, onNew, history, voice, images, onKeyTap }) {
+    _init({ session, settings, width, height, onClose, onNew, history, voice, images, onKeyTap, pressesTold }) {
         super._init({
             style_class: 'praya-chat',
             orientation: Clutter.Orientation.VERTICAL,
@@ -277,6 +277,7 @@ class PrayaChatView extends St.BoxLayout {
         this._attached = [...session.draftImages ?? []];
         this._settings = settings;
         this._onKeyTap = onKeyTap;
+        this._pressesTold = pressesTold;
         this._voice = null;
         this._lineWidth = 0;
         this._rows = new Map();
@@ -591,6 +592,10 @@ class PrayaChatView extends St.BoxLayout {
             this._holdBlocked = false;
             return;
         }
+        // The left key looks the same here: only the key that the shell told
+        // of counts, where it tells
+        if (!countsAsHold(!!this._holdStart, !!this._pressesTold?.()))
+            return;
         this._holdStart ||= now;
         if (this._voice || this._holdBlocked || !this._canVoice())
             return;
@@ -1449,6 +1454,7 @@ class PrayaChatView extends St.BoxLayout {
         card.add_child(new St.Label({
             text: item.tool.source === 'terminal'
                 ? _('Run this command?')
+                : item.tool.name === 'mail_send' ? _('Send this mail?')
                 : _('Allow "%s"?').replace('%s', () => revealHidden(toolTitle(item.tool))),
             style_class: 'praya-chat-question-title',
         }));
@@ -1474,9 +1480,13 @@ class PrayaChatView extends St.BoxLayout {
             });
             buttons.add_child(button);
         };
-        add(item.tool.source === 'terminal' ? _('Run') : _('Allow'), 'once', 'praya-chat-answer-main');
-        if (!item.tool.alwaysAsk)
+        add(item.tool.source === 'terminal' ? _('Run')
+            : item.tool.name === 'mail_send' ? _('Send') : _('Allow'),
+        'once', 'praya-chat-answer-main');
+        if (!item.tool.alwaysAsk && !item.tool.mustAsk)
             add(_('Allow in this chat'), 'always', '');
+        if (item.alternative?.name === 'mail_draft')
+            add(_('Open as Draft'), 'alternative', '');
         add(_('Deny'), 'deny', '');
         card.add_child(buttons);
         row.add_child(card);

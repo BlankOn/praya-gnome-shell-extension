@@ -179,6 +179,16 @@ class ContributorsTest(unittest.TestCase):
         self.assertEqual(counts, sorted(counts, reverse=True))
 
 
+class CreditsTest(unittest.TestCase):
+    def test_credits_are_well_formed(self):
+        self.assertGreater(len(prefs.CREDITS), 0)
+        for credit in prefs.CREDITS:
+            self.assertTrue(credit['name'])
+            self.assertTrue(credit['author'])
+            self.assertTrue(credit['license'])
+            self.assertTrue(credit['url'].startswith('https://'))
+
+
 class LoadJsonTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

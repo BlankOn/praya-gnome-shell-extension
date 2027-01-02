@@ -16,6 +16,7 @@ export const MAX_STEPS = 30;
 export const MAX_TOOLS = 128;
 
 const STOPPED = 'Stopped by the user.';
+const INSTEAD = 'The user did not allow this, and chose %s instead. Do not try it again. Its result:';
 const TOOL_IMAGES = 'This is what the tool made, for you to look at. It is not a message of the user.';
 const DENIED = 'The user did not allow this. Do not try it in another way; ask what they want instead.';
 
@@ -170,7 +171,7 @@ export class ChatSession {
             for (let call of toolCalls) {
                 let result = signal.stopped
                     ? { content: STOPPED, isError: true }
-                    : await this._use(call, tools.find(t => t.name === call.name), signal);
+                    : await this._use(call, tools.find(t => t.name === call.name), signal, tools);
                 this._history.push({
                     role: 'tool', id: call.id, content: result.content, isError: result.isError,
                 });
@@ -187,7 +188,7 @@ export class ChatSession {
         this._add({ type: 'error', text: `${MAX_STEPS} steps` });
     }
 
-    async _use(call, tool, signal) {
+    async _use(call, tool, signal, tools = []) {
         let item = {
             type: 'tool', tool: tool ?? { name: call.name }, arguments: call.arguments ?? {},
             status: 'running', output: '',
@@ -198,7 +199,16 @@ export class ChatSession {
             return { content, isError: true };
         }
 
-        if (!tool.readOnly && !this._allowed.has(tool.name) && !this._isAutonomous?.()) {
+        // What cannot be taken back (a mail that is sent) waits for the user
+        // whatever the mode, and is never allowed for a whole chat
+        let asks = tool.mustAsk ||
+            (!tool.readOnly && !this._allowed.has(tool.name) && !this._isAutonomous?.());
+        let name = tool.name;
+        if (asks) {
+            // What the user can have done instead, with the same arguments
+            let other = tool.alternative && tools.find(t => t.name === tool.alternative);
+            if (other)
+                item.alternative = other;
             item.status = 'waiting';
             let answered = new Promise(resolve => (item.answer = resolve));
             let forget = signal.onStop(() => item.answer('stop'));
@@ -211,11 +221,13 @@ export class ChatSession {
                 this._change(item, { status: 'stopped' });
                 return { content: STOPPED, isError: true };
             }
-            if (answer !== 'once' && answer !== 'always') {
+            if (answer === 'alternative' && item.alternative) {
+                name = item.alternative.name;
+            } else if (answer !== 'once' && answer !== 'always') {
                 this._change(item, { status: 'denied' });
                 return { content: DENIED, isError: true };
             }
-            if (answer === 'always' && !tool.alwaysAsk)
+            if (answer === 'always' && !tool.alwaysAsk && !tool.mustAsk)
                 this._allowed.add(tool.name);
             this._change(item, { status: 'running' });
         } else {
@@ -225,10 +237,12 @@ export class ChatSession {
         let result;
         try {
             result = await this._callTool(
-                `${++this._callNumber}`, tool.name, call.arguments, signal);
+                `${++this._callNumber}`, name, call.arguments, signal);
         } catch (e) {
             result = { content: e.message, isError: true };
         }
+        if (name !== tool.name)
+            result = { ...result, content: `${INSTEAD.replace('%s', () => name)}\n${result.content}` };
         this._change(item, {
             status: signal.stopped ? 'stopped' : result.isError ? 'failed' : 'done',
             output: result.content,

@@ -603,6 +603,11 @@ class PrayaTaskbar extends St.BoxLayout {
         return new PrayaTaskbar({ original: this, workspace });
     }
 
+    /** Show the windows of the workspace that is the current one, now. */
+    refresh() {
+        this._updateTaskbar();
+    }
+
     prepareSlide() {
         this._hideTooltip();
         this._rememberScroll();

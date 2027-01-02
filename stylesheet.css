@@ -338,6 +338,25 @@
     background-color: -st-accent-color;
 }
 
+/* The banner of a notification in the notch style (bannerNotch.js): the
+   shape behind it has the colour of the panel */
+#notification-container.praya-notch-banner .notification-banner,
+#notification-container.praya-notch-banner .notification-banner:hover,
+#notification-container.praya-notch-banner .notification-banner:focus,
+#notification-container.praya-notch-banner .notification-banner:active {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    /* Room for the bell, and between what it says and the edge of the shape */
+    margin: 30px 10px 12px 10px;
+}
+
+#notification-container .praya-notch-banner-bell {
+    icon-size: 22px;
+    margin-top: 7px;
+    color: rgba(255, 255, 255, 0.85);
+}
+
 /* Shows the app indicators over the limit (appindicator/overflow.js) */
 #panel .praya-indicator-arrow {
     padding: 0 6px;

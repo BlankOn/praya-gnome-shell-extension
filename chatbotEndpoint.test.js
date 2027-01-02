@@ -575,7 +575,9 @@ test('Claude Code: asked as a model only, with the tools of the chat as function
     let turns = JSON.parse(input);
     assert.equal(turns.length, 3);
     assert.deepEqual(turns.map(turn => turn.role), ['user', 'assistant', 'tool']);
-    assert.match(turns[0].note, /1 image/);
+    // Its image can be asked for, by number
+    assert.deepEqual(turns[0].images, [1]);
+    assert.match(option('--system-prompt'), /look_at_image/);
     assert.equal(turns[1].tool_calls[0].name, CALL.name);
     assert.deepEqual(turns[1].tool_calls[0].arguments, CALL.arguments);
     assert.equal(turns[2].failed, true);
@@ -651,4 +653,36 @@ test('Claude Code is set up once it was chosen, without a key', async () => {
     let choices = m.modelChoices({ provider: 'openai', apiKeys: { openai: 'k' }, claudeCode: true });
     assert.deepEqual(choices.map(choice => choice.provider), ['openai', 'claude-code']);
     assert.equal(resolveModel({ provider: 'claude-code', model: 'opus' }, 'claude-code'), 'opus');
+});
+
+test('Claude Code is told which images it can look at', async () => {
+    const m = await import('./chatbotEndpoint.js');
+    const messages = [
+        { role: 'user', content: 'what is this?', images: ['/i/a.png', '/i/b.png'] },
+        { role: 'assistant', content: 'A cat' },
+        { role: 'tool', id: 'c', content: 'taken' },
+        { role: 'user', content: 'from the tool', images: ['/i/c.png', 7, ''] },
+    ];
+    assert.deepEqual(m.cliImages(messages), ['/i/a.png', '/i/b.png', '/i/c.png']);
+    assert.deepEqual(m.cliImages([]), []);
+
+    // With the server: numbered as the file lists them, also without tools
+    const request = m.buildCliRequest('sonnet', messages, { mcpConfig: '/t/mcp.json' });
+    const turns = JSON.parse(request.input);
+    assert.deepEqual(turns[0].images, [1, 2]);
+    assert.deepEqual(turns[3].images, [3]);
+    assert.equal(turns[0].note, undefined);
+    const prompt = request.args[request.args.indexOf('--system-prompt') + 1];
+    assert.ok(prompt.includes('look_at_image'));
+    assert.ok(!prompt.includes('There are no tools'));
+    assert.ok(request.args.includes('--mcp-config'));
+
+    // Without it they cannot be shown, and it is told so
+    const without = m.buildCliRequest('sonnet', messages);
+    assert.match(JSON.parse(without.input)[0].note, /cannot be shown/);
+    assert.equal(JSON.parse(without.input)[0].images, undefined);
+    assert.ok(!without.args.includes('--mcp-config'));
+
+    assert.equal(m.cliMcpConfig('/s.py', '/t', '/c', '/i.json').mcpServers.praya.env.PRAYA_CHAT_IMAGES,
+        '/i.json');
 });
