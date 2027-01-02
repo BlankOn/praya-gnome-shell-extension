@@ -12,6 +12,7 @@ applies changes live.
 import json
 import os
 import re
+import shlex
 import sys
 import tempfile
 import locale
@@ -118,6 +119,8 @@ _ = t.gettext
 CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), 'praya')
 SERVICES_CONFIG_PATH = os.path.join(CONFIG_DIR, 'services.json')
 CHATBOT_CONFIG_PATH = os.path.join(CONFIG_DIR, 'chatbot.json')
+# The MCP servers of the AI chat, as in Claude Desktop. praya-service reads it.
+MCP_CONFIG_PATH = os.path.join(CONFIG_DIR, 'mcp.json')
 
 # Web search engines offered by the "search the web" fallback in the menu.
 # The keys and URLs must stay in sync with SEARCH_ENGINES in searchEngine.js
@@ -204,7 +207,60 @@ DEFAULT_CHATBOT_CONFIG = {
     'apiKeys': {},
     # Base URL and model of each custom provider, keyed by provider.
     'customEndpoints': {},
+    # What the AI may use on this computer: nothing, unless turned on.
+    'tools': {'terminal': False, 'gnome': False, 'mcp': False},
+    # Whether those run without asking the user each time.
+    'autonomous': False,
 }
+
+# The tools of the AI chat: key in chatbot.json, and the title of its switch
+AI_TOOLS = (
+    ('terminal', 'Terminal'),
+    ('gnome', 'GNOME Desktop'),
+)
+
+
+def _mcp_server_entry(text):
+    """An entry for mcp.json from what the user typed: a URL or a command.
+
+    Returns None when it is neither.
+    """
+    text = text.strip()
+    if re.match(r'https?://\S+$', text):
+        return {'url': text}
+    try:
+        words = shlex.split(text)
+    except ValueError:
+        return None
+    if not words or '://' in words[0]:
+        return None
+    return {'command': words[0], 'args': words[1:]}
+
+
+def _mcp_server_summary(entry):
+    """What is shown of a server: its URL or command, never its secrets."""
+    if not isinstance(entry, dict):
+        return ''
+    if entry.get('url'):
+        return str(entry['url'])
+    args = entry.get('args')
+    words = [entry.get('command', '')] + (args if isinstance(args, list) else [])
+    return ' '.join(shlex.quote(str(word)) for word in words if word != '')
+
+
+def _load_mcp_servers(path=None):
+    """The whole of mcp.json, with its servers under 'mcpServers'."""
+    try:
+        with open(path or MCP_CONFIG_PATH, 'r') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    if not isinstance(data.get('mcpServers'), dict):
+        data['mcpServers'] = {}
+    return data
+
 
 # Where the model of the computer is, as in fastfetch: from the firmware, or from
 # the device tree when that only has a code such as Mac14,2.
@@ -906,9 +962,11 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._posture_level_row.add_suffix(self._posture_level_bar)
         posture_group.add(self._posture_level_row)
 
-        page.add(posture_group)
-
-        # -- Artificial Intelligence group --
+        # -- Artificial Intelligence, on a page of its own --
+        ai_page = Adw.PreferencesPage(
+            title=_('AI'),
+            icon_name='applications-science-symbolic',
+        )
         ai_group = Adw.PreferencesGroup(
             title=_('Artificial Intelligence'),
             description=_('(Experimental)'),
@@ -971,8 +1029,42 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._load_custom_endpoint()
         self._update_custom_rows()
 
-        page.add(ai_group)
+        ai_page.add(ai_group)
 
+        # -- What the AI may use --
+        tools_group = Adw.PreferencesGroup(title=_('Tools for the AI'))
+        tools = self._chatbot.get('tools')
+        tools = tools if isinstance(tools, dict) else {}
+        titles = {'Terminal': _('Terminal'), 'GNOME Desktop': _('GNOME Desktop')}
+        for key, title in AI_TOOLS:
+            row = Adw.SwitchRow(title=titles[title])
+            row.set_active(tools.get(key) is True)
+            row.connect('notify::active', self._on_ai_tool_changed, key)
+            tools_group.add(row)
+
+        self._mcp = _load_mcp_servers()
+        self._mcp_row = Adw.ExpanderRow(title=_('MCP Servers'))
+        self._mcp_row.set_show_enable_switch(True)
+        self._mcp_row.set_enable_expansion(tools.get('mcp') is True)
+        self._mcp_row.connect('notify::enable-expansion', self._on_ai_tool_changed, 'mcp')
+        self._mcp_server_rows = []
+        self._mcp_add_row = Adw.ButtonRow(title=_('Add'), start_icon_name='list-add-symbolic')
+        self._mcp_add_row.connect('activated', self._on_mcp_add)
+        self._mcp_row.add_row(self._mcp_add_row)
+        self._update_mcp_rows()
+        tools_group.add(self._mcp_row)
+
+        # Without asking before each use
+        autonomous_row = Adw.SwitchRow(title=_('Autonomous'))
+        autonomous_row.set_active(self._chatbot.get('autonomous') is True)
+        autonomous_row.connect('notify::active', self._on_ai_autonomous_changed)
+        tools_group.add(autonomous_row)
+
+        ai_page.add(tools_group)
+
+        page.add(posture_group)
+
+        self.add(ai_page)
         self.add(page)
 
     # ==================================================================
@@ -1254,6 +1346,84 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         api_keys = self._chatbot.setdefault('apiKeys', {})
         api_keys[self._current_provider_key()] = row.get_text()
         self._save_chatbot()
+
+    def _on_ai_autonomous_changed(self, row, _pspec):
+        self._chatbot['autonomous'] = row.get_active()
+        self._save_chatbot()
+
+    def _on_ai_tool_changed(self, row, pspec, key):
+        tools = self._chatbot.get('tools')
+        if not isinstance(tools, dict):
+            tools = self._chatbot['tools'] = {}
+        tools[key] = row.get_property(pspec.name)
+        self._save_chatbot()
+
+    def _update_mcp_rows(self):
+        for row in self._mcp_server_rows:
+            self._mcp_row.remove(row)
+        self._mcp_server_rows = []
+        # Before the row that adds one
+        self._mcp_row.remove(self._mcp_add_row)
+        for name, entry in self._mcp['mcpServers'].items():
+            row = Adw.ActionRow(title=GLib.markup_escape_text(name),
+                                subtitle=GLib.markup_escape_text(_mcp_server_summary(entry)))
+            row.set_subtitle_lines(1)
+            remove = Gtk.Button(icon_name='user-trash-symbolic', valign=Gtk.Align.CENTER,
+                                tooltip_text=_('Remove'))
+            remove.add_css_class('flat')
+            remove.connect('clicked', self._on_mcp_remove, name)
+            row.add_suffix(remove)
+            self._mcp_row.add_row(row)
+            self._mcp_server_rows.append(row)
+        self._mcp_row.add_row(self._mcp_add_row)
+
+    def _save_mcp(self):
+        # It may have keys in it
+        _save_json(MCP_CONFIG_PATH, self._mcp, CHATBOT_CONFIG_MODE)
+        self._update_mcp_rows()
+
+    def _on_mcp_remove(self, _button, name):
+        # Others may have changed the file meanwhile
+        self._mcp = _load_mcp_servers()
+        self._mcp['mcpServers'].pop(name, None)
+        self._save_mcp()
+
+    def _on_mcp_add(self, _row):
+        dialog = Adw.AlertDialog(heading=_('Add MCP Server'))
+        name_row = Adw.EntryRow(title=_('Name'))
+        command_row = Adw.EntryRow(title=_('Command or URL'))
+        name_row.set_activates_default(True)
+        command_row.set_activates_default(True)
+        box = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        box.add_css_class('boxed-list')
+        box.append(name_row)
+        box.append(command_row)
+        dialog.set_extra_child(box)
+        dialog.add_response('cancel', _('Cancel'))
+        dialog.add_response('add', _('Add'))
+        dialog.set_response_appearance('add', Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response('add')
+        dialog.set_close_response('cancel')
+
+        def update(*_args):
+            dialog.set_response_enabled(
+                'add', bool(name_row.get_text().strip()) and
+                _mcp_server_entry(command_row.get_text()) is not None)
+
+        def respond(_dialog, response):
+            entry = _mcp_server_entry(command_row.get_text())
+            name = name_row.get_text().strip()
+            if response != 'add' or not name or entry is None:
+                return
+            self._mcp = _load_mcp_servers()
+            self._mcp['mcpServers'][name] = entry
+            self._save_mcp()
+
+        name_row.connect('changed', update)
+        command_row.connect('changed', update)
+        update()
+        dialog.connect('response', respond)
+        dialog.present(self)
 
     def _set_custom_endpoint_field(self, field, value):
         pkey = self._current_provider_key()

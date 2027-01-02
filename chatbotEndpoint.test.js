@@ -197,3 +197,174 @@ test('parseResponse survives non-JSON and empty bodies', () => {
     assert.deepEqual(parseResponse(PROTOCOL_ANTHROPIC, 200, JSON.stringify({content: []})),
         {content: null, error: 'Empty response from server'});
 });
+
+// ---------------------------------------------------------------------
+// Tools
+// ---------------------------------------------------------------------
+const TOOLS = [
+    { name: 'run_command', description: 'Run it', inputSchema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } },
+    { name: 'gnome_lock', description: 'Lock', inputSchema: { type: 'object' } },
+];
+const CALL = { id: 'c1', name: 'run_command', arguments: { command: 'ls' } };
+
+test('OpenAI: tools and instructions in the request', () => {
+    let body = JSON.parse(buildRequest(PROTOCOL_OPENAI, 'gpt-4o', 'k',
+        [{ role: 'user', content: 'hi' }], { tools: TOOLS, system: 'Be brief' }).body);
+    assert.deepEqual(body.messages[0], { role: 'system', content: 'Be brief' });
+    assert.equal(body.tools.length, 2);
+    assert.deepEqual(body.tools[0], {
+        type: 'function',
+        function: { name: 'run_command', description: 'Run it', parameters: TOOLS[0].inputSchema },
+    });
+    // It refuses an object without properties
+    assert.deepEqual(body.tools[1].function.parameters, { type: 'object', properties: {} });
+});
+
+test('no tools: the request is what it always was', () => {
+    for (let protocol of [PROTOCOL_OPENAI, PROTOCOL_ANTHROPIC]) {
+        let body = JSON.parse(buildRequest(protocol, 'm', 'k', [{ role: 'user', content: 'hi' }]).body);
+        assert.equal(body.tools, undefined);
+        assert.equal(body.system, undefined);
+        assert.deepEqual(body.messages, [{ role: 'user', content: 'hi' }]);
+    }
+});
+
+test('OpenAI: a call and its result in the history', () => {
+    let history = [
+        { role: 'user', content: 'list' },
+        { role: 'assistant', content: '', toolCalls: [CALL], native: { protocol: PROTOCOL_OPENAI, model: 'gpt-4o', reasoning: 'hm' } },
+        { role: 'tool', id: 'c1', content: 'a b', isError: false },
+    ];
+    let body = JSON.parse(buildRequest(PROTOCOL_OPENAI, 'gpt-4o', 'k', history, { tools: TOOLS }).body);
+    assert.deepEqual(body.messages[1], {
+        role: 'assistant', content: null, reasoning_content: 'hm',
+        tool_calls: [{ id: 'c1', type: 'function', function: { name: 'run_command', arguments: '{"command":"ls"}' } }],
+    });
+    assert.deepEqual(body.messages[2], { role: 'tool', tool_call_id: 'c1', content: 'a b' });
+
+    // The thoughts of one model are not for another
+    let other = JSON.parse(buildRequest(PROTOCOL_OPENAI, 'other', 'k', history, { tools: TOOLS }).body);
+    assert.equal(other.messages[1].reasoning_content, undefined);
+});
+
+test('OpenAI: parses calls', () => {
+    let text = JSON.stringify({ choices: [{ finish_reason: 'tool_calls', message: {
+        content: null, reasoning_content: 'hm',
+        tool_calls: [
+            { id: 'c1', type: 'function', function: { name: 'run_command', arguments: '{"command":"ls"}' } },
+            { id: 'c2', type: 'function', function: { name: 'gnome_lock', arguments: '' } },
+            { id: 'c3', type: 'function', function: { name: 'run_command', arguments: '{"command":' } },
+            { id: 'c4', type: 'function', function: { name: 'run_command', arguments: '[1]' } },
+        ],
+    } }] });
+    let result = parseResponse(PROTOCOL_OPENAI, 200, text, 'gpt-4o');
+    assert.equal(result.error, null);
+    assert.equal(result.content, '');
+    assert.deepEqual(result.toolCalls, [
+        CALL,
+        { id: 'c2', name: 'gnome_lock', arguments: {} },
+        { id: 'c3', name: 'run_command', arguments: null },
+        { id: 'c4', name: 'run_command', arguments: null },
+    ]);
+    assert.deepEqual(result.native, { protocol: PROTOCOL_OPENAI, model: 'gpt-4o', reasoning: 'hm' });
+});
+
+test('OpenAI: a call without an id gets one', () => {
+    let text = JSON.stringify({ choices: [{ message: { tool_calls: [
+        { function: { name: 'gnome_lock', arguments: '{}' } },
+    ] } }] });
+    let { toolCalls } = parseResponse(PROTOCOL_OPENAI, 200, text);
+    assert.ok(toolCalls[0].id);
+});
+
+test('a reply that was cut off runs nothing', () => {
+    let openai = JSON.stringify({ choices: [{ finish_reason: 'length', message: { tool_calls: [
+        { id: 'c1', function: { name: 'run_command', arguments: '{"command":"rm -rf /tmp/x"}' } },
+    ] } }] });
+    let result = parseResponse(PROTOCOL_OPENAI, 200, openai);
+    assert.ok(result.error);
+    assert.equal(result.toolCalls, undefined);
+
+    let anthropic = JSON.stringify({ stop_reason: 'max_tokens', content: [
+        { type: 'tool_use', id: 't1', name: 'run_command', input: { command: 'rm' } },
+    ] });
+    result = parseResponse(PROTOCOL_ANTHROPIC, 200, anthropic);
+    assert.ok(result.error);
+    assert.equal(result.toolCalls, undefined);
+});
+
+test('a reply without calls has none', () => {
+    let text = JSON.stringify({ choices: [{ message: { content: 'hi', tool_calls: [] } }] });
+    let result = parseResponse(PROTOCOL_OPENAI, 200, text);
+    assert.equal(result.content, 'hi');
+    assert.equal(result.toolCalls, undefined);
+});
+
+test('Anthropic: tools and instructions in the request', () => {
+    let body = JSON.parse(buildRequest(PROTOCOL_ANTHROPIC, 'claude', 'k',
+        [{ role: 'user', content: 'hi' }], { tools: TOOLS, system: 'Be brief' }).body);
+    assert.equal(body.system, 'Be brief');
+    assert.ok(body.max_tokens > 4096);
+    assert.deepEqual(body.tools[0], {
+        name: 'run_command', description: 'Run it', input_schema: TOOLS[0].inputSchema,
+    });
+});
+
+test('Anthropic: parses calls and keeps the reply as it was', () => {
+    let content = [
+        { type: 'thinking', thinking: 'hm', signature: 'sig' },
+        { type: 'text', text: 'Let me look.' },
+        { type: 'tool_use', id: 't1', name: 'run_command', input: { command: 'ls' } },
+    ];
+    let result = parseResponse(PROTOCOL_ANTHROPIC, 200,
+        JSON.stringify({ stop_reason: 'tool_use', content }), 'claude');
+    assert.equal(result.content, 'Let me look.');
+    assert.deepEqual(result.toolCalls, [{ id: 't1', name: 'run_command', arguments: { command: 'ls' } }]);
+    assert.deepEqual(result.native, { protocol: PROTOCOL_ANTHROPIC, model: 'claude', content });
+});
+
+test('Anthropic: a call and its results in the history', () => {
+    let native = { protocol: PROTOCOL_ANTHROPIC, model: 'claude', content: [
+        { type: 'thinking', thinking: 'hm', signature: 'sig' },
+        { type: 'tool_use', id: 't1', name: 'run_command', input: { command: 'ls' } },
+        { type: 'tool_use', id: 't2', name: 'gnome_lock', input: {} },
+    ] };
+    let history = [
+        { role: 'user', content: 'list' },
+        { role: 'assistant', content: '', native, toolCalls: [
+            { id: 't1', name: 'run_command', arguments: { command: 'ls' } },
+            { id: 't2', name: 'gnome_lock', arguments: {} },
+        ] },
+        { role: 'tool', id: 't1', content: 'a b', isError: false },
+        { role: 'tool', id: 't2', content: 'denied', isError: true },
+        { role: 'user', content: 'thanks' },
+    ];
+    let body = JSON.parse(buildRequest(PROTOCOL_ANTHROPIC, 'claude', 'k', history, { tools: TOOLS }).body);
+    assert.deepEqual(body.messages.map(m => m.role), ['user', 'assistant', 'user', 'user']);
+    assert.deepEqual(body.messages[1].content, native.content);
+    // Both results in one message
+    assert.deepEqual(body.messages[2].content, [
+        { type: 'tool_result', tool_use_id: 't1', content: 'a b' },
+        { type: 'tool_result', tool_use_id: 't2', content: 'denied', is_error: true },
+    ]);
+    assert.equal(body.messages[3].content, 'thanks');
+
+    // Another model gets it without the signed thoughts
+    let other = JSON.parse(buildRequest(PROTOCOL_ANTHROPIC, 'claude-2', 'k', history, { tools: TOOLS }).body);
+    assert.deepEqual(other.messages[1].content.map(b => b.type), ['tool_use', 'tool_use']);
+    assert.deepEqual(other.messages[1].content[0],
+        { type: 'tool_use', id: 't1', name: 'run_command', input: { command: 'ls' } });
+});
+
+test('a chat that changes provider halfway', () => {
+    let history = [
+        { role: 'user', content: 'list' },
+        { role: 'assistant', content: 'Looking', toolCalls: [CALL], native: { protocol: PROTOCOL_OPENAI, model: 'gpt-4o' } },
+        { role: 'tool', id: 'c1', content: 'a b', isError: false },
+    ];
+    let body = JSON.parse(buildRequest(PROTOCOL_ANTHROPIC, 'claude', 'k', history, { tools: TOOLS }).body);
+    assert.deepEqual(body.messages[1].content, [
+        { type: 'text', text: 'Looking' },
+        { type: 'tool_use', id: 'c1', name: 'run_command', input: { command: 'ls' } },
+    ]);
+});

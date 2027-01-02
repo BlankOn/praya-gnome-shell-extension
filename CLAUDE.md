@@ -129,6 +129,42 @@ questions are answered in the agent's own window, never in the panel.
 Icons in `assets/agent-*-symbolic.svg` must be filled shapes: GNOME recolours
 symbolic icons by their fill, which turns outlines drawn with a stroke solid.
 
+## AI chat
+
+The chat with an AI provider, with tools. Enter in the menu's search opens it
+when nothing was found, and so does the right Super key (`_setupChatKey()` in
+`extension.js`: Mutter's `locate-pointer-key`, as a key alone cannot be
+grabbed). That key also brings back a chat that was closed; the start button
+and the left Super key always open the menu.
+
+- **`chatbotEndpoint.js`**: pure requests and replies of both protocols (OpenAI
+  and Anthropic), tools included, tested. **`chatbot.js`**: the settings and the
+  HTTP request.
+- **`chatSession.js`**: pure, tested: asks the model, runs the tools it wants
+  and gives it the results. It belongs to the indicator, so it goes on while
+  the chat is closed. Every call waits for the user, except tools marked
+  `readOnly`; "Allow in this chat" is not offered for tools marked `alwaysAsk`
+  (the terminal, shutting down...). With `autonomous` in `chatbot.json`
+  (off by default) no call waits. Each call of the model must get a result in
+  the history, also when stopped or denied, or the provider refuses the chat.
+- **`chatHistory.js`**: pure, tested: the past chats (50 at most) as kept in
+  `~/.local/state/praya/chats.json`, which only the user can read. A chat is
+  kept whenever it has answered; `ChatHistoryFile` in `chatbot.js` writes it.
+- **`chatTools.js`**: the D-Bus client of the tools. They run in
+  **praya-service** (its service `tools`: terminal, GNOME desktop, MCP servers
+  from `~/.config/praya/mcp.json`), never in the shell. Which are on is in
+  `chatbot.json` (`tools`), all off by default.
+- **`chatWindow.js`**: the window: with `nextGenPreview` a big notch in the
+  middle of the panel that the menu turns into (`chatWindowLayout.js`, tested),
+  otherwise a card. **`chatView.js`**: what is in it.
+  **`chatMarkdown.js`**: Markdown to Pango markup, pure, tested: the markup must
+  always be valid, as Pango shows nothing otherwise.
+
+What a tool is going to do is shown in full and as plain text
+(`revealHidden()`), never as markup. Answer buttons do nothing in their first
+half second, and the input keeps the keyboard, so that no key or click meant
+for something else allows a command.
+
 ## Menus that grow out of the top bar
 
 The notch style is behind **`nextGenPreview`** ("Next Gen Praya Preview" in

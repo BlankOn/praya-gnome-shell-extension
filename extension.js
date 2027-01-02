@@ -60,6 +60,9 @@ const POSTURE_BUS_NAME = 'com.github.blankon.praya';
 const POSTURE_SERVICE_INTERFACE = 'com.github.blankon.Praya.Posture';
 const POSTURE_SERVICE_PATH = '/com/github/blankon/Praya/Posture';
 
+const LOCATE_POINTER_KEY = 'locate-pointer-key';
+const CHAT_KEY = 'Super_R';
+
 export default class PrayaExtension extends Extension {
     enable() {
         // Praya and Kancil cannot be on together: the one turned on last
@@ -1297,6 +1300,7 @@ export default class PrayaExtension extends Extension {
         this._mutterSettings = new Gio.Settings({schema_id: 'org.gnome.mutter'});
         this._originalOverlayKey = this._mutterSettings.get_string('overlay-key');
         this._mutterSettings.set_string('overlay-key', 'Super_L');
+        this._setupChatKey();
 
         // Override the overview toggle so pressing the Super key
         // opens the Praya panel instead of GNOME Activities Overview.
@@ -1364,6 +1368,7 @@ export default class PrayaExtension extends Extension {
         this._removeAltOverview();
 
         // Restore original overlay-key
+        this._removeChatKey();
         if (this._mutterSettings && this._originalOverlayKey !== undefined) {
             this._mutterSettings.set_string('overlay-key', this._originalOverlayKey);
             this._mutterSettings = null;
@@ -1374,6 +1379,46 @@ export default class PrayaExtension extends Extension {
             Main.overview.toggle = this._originalOverviewToggle;
             this._originalOverviewToggle = null;
         }
+    }
+
+    // The right Super key, tapped alone, opens the AI chat; the left one opens
+    // the menu. A key by itself cannot be grabbed, but Mutter knows one more
+    // that acts when tapped alone: the key that shows where the pointer is.
+    _setupChatKey() {
+        try {
+            if (!this._mutterSettings.settings_schema.has_key(LOCATE_POINTER_KEY))
+                return;
+            // Someone who uses that feature keeps its key
+            let desktop = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+            if (desktop.get_boolean('locate-pointer'))
+                return;
+            this._chatKeyId = global.connect('locate-pointer', () => {
+                // Comes twice while something has the keyboard
+                let now = GLib.get_monotonic_time();
+                if (now - (this._chatKeyTime ?? 0) < 300 * 1000)
+                    return;
+                this._chatKeyTime = now;
+                this._indicator?.toggleChat();
+            });
+            this._originalLocateKey = this._mutterSettings.get_string(LOCATE_POINTER_KEY);
+            this._mutterSettings.set_string(LOCATE_POINTER_KEY, CHAT_KEY);
+        } catch (e) {
+            log(`Praya: no key for the AI chat: ${e.message}`);
+        }
+    }
+
+    _removeChatKey() {
+        if (this._chatKeyId)
+            global.disconnect(this._chatKeyId);
+        this._chatKeyId = 0;
+        if (this._originalLocateKey === undefined || !this._mutterSettings)
+            return;
+        // Ours was still there after a crash: back to what GNOME has
+        if (this._originalLocateKey === CHAT_KEY)
+            this._mutterSettings.reset(LOCATE_POINTER_KEY);
+        else
+            this._mutterSettings.set_string(LOCATE_POINTER_KEY, this._originalLocateKey);
+        this._originalLocateKey = undefined;
     }
 
     _setupKeybinding() {
@@ -1758,6 +1803,7 @@ export default class PrayaExtension extends Extension {
         if (this._indicator && this._indicator._panelVisible) {
             this._indicator._hidePanel();
         }
+        this._indicator?.closeChat();
 
         this._blurOverlays = [];
         this._overlayStatusLabels = [];

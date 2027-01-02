@@ -792,6 +792,93 @@ msgstr "Hapus dari daftar"
 msgid "Praya could not find the window this agent runs in."
 msgstr "Praya tidak menemukan jendela tempat agen ini berjalan."
 
+msgid "Terminal"
+msgstr "Terminal"
+
+msgid "Ask anything..."
+msgstr "Tanyakan apa saja..."
+
+msgid "Stop"
+msgstr "Hentikan"
+
+msgid "Send"
+msgstr "Kirim"
+
+msgid "Copy"
+msgstr "Salin"
+
+msgid "Run this command?"
+msgstr "Jalankan perintah ini?"
+
+msgid "Allow \"%s\"?"
+msgstr "Izinkan \"%s\"?"
+
+msgid "Run"
+msgstr "Jalankan"
+
+msgid "Allow"
+msgstr "Izinkan"
+
+msgid "Allow in this chat"
+msgstr "Izinkan di percakapan ini"
+
+msgid "Deny"
+msgstr "Tolak"
+
+msgid "This version has no tools for the AI chat."
+msgstr "Versi ini tidak punya alat untuk percakapan AI."
+
+msgid "It is not installed, so the AI has no tools."
+msgstr "Belum terpasang, jadi AI tidak punya alat."
+
+msgid "Waiting for your answer"
+msgstr "Menunggu jawabanmu"
+
+msgid "Tools for the AI"
+msgstr "Alat untuk AI"
+
+msgid "GNOME Desktop"
+msgstr "Desktop GNOME"
+
+msgid "MCP Servers"
+msgstr "Server MCP"
+
+msgid "Add"
+msgstr "Tambah"
+
+msgid "Remove"
+msgstr "Hapus"
+
+msgid "Add MCP Server"
+msgstr "Tambah Server MCP"
+
+msgid "Name"
+msgstr "Nama"
+
+msgid "Command or URL"
+msgstr "Perintah atau URL"
+
+msgid "Cancel"
+msgstr "Batal"
+
+msgid "Tools are off"
+msgstr "Alat dimatikan"
+
+msgid "New chat"
+msgstr "Obrolan baru"
+
+msgid "Past chats"
+msgstr "Obrolan sebelumnya"
+
+msgid "No past chats"
+msgstr "Belum ada obrolan sebelumnya"
+
+msgid "Autonomous"
+msgstr "Otonom"
+
+msgid "AI"
+msgstr "AI"
+
 #~ msgid "Icon size"
 #~ msgstr "Ukuran ikon"
 

@@ -471,5 +471,57 @@ class ChatbotCustomEndpointTest(unittest.TestCase):
             self.assertFalse(prefs._is_insecure_remote_url(url), url)
 
 
+class McpServersTest(unittest.TestCase):
+    """The MCP servers of the AI chat, as typed and as shown."""
+
+    def test_command(self):
+        self.assertEqual(
+            prefs._mcp_server_entry("  npx -y server '/home/me/My Docs' "),
+            {'command': 'npx', 'args': ['-y', 'server', '/home/me/My Docs']})
+        self.assertEqual(prefs._mcp_server_entry('server'), {'command': 'server', 'args': []})
+
+    def test_url(self):
+        self.assertEqual(prefs._mcp_server_entry(' https://mcp.example.com/mcp '),
+                         {'url': 'https://mcp.example.com/mcp'})
+        self.assertEqual(prefs._mcp_server_entry('http://localhost:3000/mcp'),
+                         {'url': 'http://localhost:3000/mcp'})
+
+    def test_neither(self):
+        for text in ('', '   ', "npx 'unclosed", 'ftp://example.com/x', 'https://a b'):
+            self.assertIsNone(prefs._mcp_server_entry(text), text)
+
+    def test_summary_never_shows_secrets(self):
+        entry = {'command': 'npx', 'args': ['-y', 'a b'], 'env': {'TOKEN': 'secret'}}
+        self.assertEqual(prefs._mcp_server_summary(entry), "npx -y 'a b'")
+        entry = {'url': 'https://x.example/mcp', 'headers': {'Authorization': 'secret'}}
+        self.assertEqual(prefs._mcp_server_summary(entry), 'https://x.example/mcp')
+        self.assertEqual(prefs._mcp_server_summary('odd'), '')
+        self.assertEqual(prefs._mcp_server_summary({'command': 'x', 'args': 'odd'}), 'x')
+
+    def test_typed_and_shown_are_the_same(self):
+        text = "uvx tool --dir '/tmp/a b'"
+        self.assertEqual(prefs._mcp_server_summary(prefs._mcp_server_entry(text)), text)
+
+    def test_load(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'mcp.json')
+            self.assertEqual(prefs._load_mcp_servers(path), {'mcpServers': {}})
+            for text in ('not json', '[1]', '{"mcpServers": 3}'):
+                with open(path, 'w') as f:
+                    f.write(text)
+                self.assertEqual(prefs._load_mcp_servers(path)['mcpServers'], {})
+            with open(path, 'w') as f:
+                f.write('{"mcpServers": {"a": {"command": "x"}}, "other": 1}')
+            self.assertEqual(prefs._load_mcp_servers(path),
+                             {'mcpServers': {'a': {'command': 'x'}}, 'other': 1})
+
+    def test_not_autonomous_by_default(self):
+        self.assertIs(prefs.DEFAULT_CHATBOT_CONFIG['autonomous'], False)
+
+    def test_tools_are_off_by_default(self):
+        self.assertEqual(prefs.DEFAULT_CHATBOT_CONFIG['tools'],
+                         {'terminal': False, 'gnome': False, 'mcp': False})
+
+
 if __name__ == '__main__':
     unittest.main()

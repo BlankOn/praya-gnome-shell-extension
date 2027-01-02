@@ -16,7 +16,9 @@ export const PROTOCOL_OPENAI = 'openai';
 export const PROTOCOL_ANTHROPIC = 'anthropic';
 
 export const ANTHROPIC_VERSION = '2023-06-01';
-export const ANTHROPIC_MAX_TOKENS = 1024;
+export const ANTHROPIC_MAX_TOKENS = 4096;
+// The arguments of a tool, such as a script, have to fit too
+export const ANTHROPIC_MAX_TOKENS_TOOLS = 8192;
 
 // Built-in providers have a fixed endpoint and model list. Custom providers
 // talk to a user-supplied base URL and model, stored per provider under
@@ -179,6 +181,71 @@ export function isConfigured(settings, provider) {
     return resolveApiKey(settings, provider).length > 0;
 }
 
+// OpenAI wants `properties` in the schema of each object
+function toolSchema(tool) {
+    return {properties: {}, ...tool.inputSchema, type: 'object'};
+}
+
+// Consecutive results of tools have to be in one message
+function anthropicMessages(messages, model) {
+    let history = [];
+    for (let m of messages) {
+        if (m.role === 'tool') {
+            let result = {
+                type: 'tool_result',
+                tool_use_id: m.id,
+                content: m.content,
+                ...m.isError ? {is_error: true} : {},
+            };
+            let last = history.at(-1);
+            if (last?.role === 'user' && Array.isArray(last.content))
+                last.content.push(result);
+            else
+                history.push({role: 'user', content: [result]});
+        } else if (m.toolCalls) {
+            // As it was sent, as that may have signed blocks in it. Another
+            // model does not accept those.
+            let blocks = m.native?.protocol === PROTOCOL_ANTHROPIC && m.native.model === model
+                ? m.native.content
+                : [
+                    ...m.content ? [{type: 'text', text: m.content}] : [],
+                    ...m.toolCalls.map(c => ({
+                        type: 'tool_use', id: c.id, name: c.name, input: c.arguments ?? {},
+                    })),
+                ];
+            history.push({role: 'assistant', content: blocks});
+        } else {
+            history.push({
+                role: m.role === 'user' ? 'user' : 'assistant',
+                content: m.content,
+            });
+        }
+    }
+    return history;
+}
+
+function openaiMessages(messages, model) {
+    return messages.map(m => {
+        if (m.role === 'tool')
+            return {role: 'tool', tool_call_id: m.id, content: m.content};
+        if (m.toolCalls) {
+            let same = m.native?.protocol === PROTOCOL_OPENAI && m.native.model === model;
+            return {
+                role: 'assistant',
+                content: m.content || null,
+                // DeepSeek wants its thoughts back
+                ...same && m.native.reasoning ? {reasoning_content: m.native.reasoning} : {},
+                tool_calls: m.toolCalls.map(c => ({
+                    id: c.id,
+                    type: 'function',
+                    function: {name: c.name, arguments: JSON.stringify(c.arguments ?? {})},
+                })),
+            };
+        }
+        return {role: m.role === 'user' ? 'user' : 'assistant', content: m.content};
+    });
+}
+
 /**
  * Build the headers and JSON body of a chat request. The auth header is
  * omitted when the API key is empty. Content-Type is left to the caller,
@@ -187,14 +254,16 @@ export function isConfigured(settings, provider) {
  * @param {string} protocol - PROTOCOL_OPENAI or PROTOCOL_ANTHROPIC
  * @param {string} model - model name
  * @param {string} apiKey - API key, may be empty
- * @param {{role: string, content: string}[]} messages - chat history
+ * @param {object[]} messages - chat history: {role: 'user' or 'assistant',
+ *   content}, with {toolCalls, native} from parseResponse() when the model
+ *   called tools, and then {role: 'tool', id, content, isError} for each
+ * @param {object} [options]
+ * @param {object[]} [options.tools] - {name, description, inputSchema} of each
+ * @param {string} [options.system] - instructions for the model
  * @returns {{headers: string[][], body: string}} the request parts
  */
-export function buildRequest(protocol, model, apiKey, messages) {
-    let history = (messages || []).map(m => ({
-        role: m.role === 'user' ? 'user' : 'assistant',
-        content: m.content,
-    }));
+export function buildRequest(protocol, model, apiKey, messages, {tools = [], system = ''} = {}) {
+    messages = messages || [];
     let headers = [];
 
     if (protocol === PROTOCOL_ANTHROPIC) {
@@ -205,8 +274,16 @@ export function buildRequest(protocol, model, apiKey, messages) {
             headers,
             body: JSON.stringify({
                 model,
-                max_tokens: ANTHROPIC_MAX_TOKENS,
-                messages: history,
+                max_tokens: tools.length ? ANTHROPIC_MAX_TOKENS_TOOLS : ANTHROPIC_MAX_TOKENS,
+                ...system ? {system} : {},
+                messages: anthropicMessages(messages, model),
+                ...tools.length ? {
+                    tools: tools.map(t => ({
+                        name: t.name,
+                        description: t.description,
+                        input_schema: toolSchema(t),
+                    })),
+                } : {},
             }),
         };
     }
@@ -218,9 +295,32 @@ export function buildRequest(protocol, model, apiKey, messages) {
         body: JSON.stringify({
             model,
             stream: false,
-            messages: history,
+            messages: [
+                ...system ? [{role: 'system', content: system}] : [],
+                ...openaiMessages(messages, model),
+            ],
+            ...tools.length ? {
+                tools: tools.map(t => ({
+                    type: 'function',
+                    function: {
+                        name: t.name,
+                        description: t.description,
+                        parameters: toolSchema(t),
+                    },
+                })),
+            } : {},
         }),
     };
+}
+
+// null when the model wrote something that is no JSON object
+function parseArguments(text) {
+    try {
+        let value = typeof text === 'string' ? JSON.parse(text || '{}') : text ?? {};
+        return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+    } catch (e) {
+        return null;
+    }
 }
 
 function errorMessage(data) {
@@ -245,9 +345,12 @@ function errorMessage(data) {
  * @param {string} protocol - PROTOCOL_OPENAI or PROTOCOL_ANTHROPIC
  * @param {number} status - HTTP status code
  * @param {string} text - response body
- * @returns {{content: string|null, error: string|null}} the reply or error
+ * @param {string} [model] - that was asked
+ * @returns {{content: string|null, error: string|null}} the reply or error.
+ *   When the model calls tools also toolCalls, {id, name, arguments} of each
+ *   with null for unusable arguments, and `native` for buildRequest()
  */
-export function parseResponse(protocol, status, text) {
+export function parseResponse(protocol, status, text, model = '') {
     let data = null;
     try {
         data = JSON.parse(text);
@@ -266,6 +369,9 @@ export function parseResponse(protocol, status, text) {
         return {content: null, error: message};
 
     let content = '';
+    let toolCalls = [];
+    let native = null;
+    let cut = false;
     if (protocol === PROTOCOL_ANTHROPIC) {
         // Join the text blocks; compatible servers may put other block
         // types (such as thinking) before the text.
@@ -274,11 +380,37 @@ export function parseResponse(protocol, status, text) {
                 .filter(block => block?.type === 'text' && typeof block.text === 'string')
                 .map(block => block.text)
                 .join('');
+            toolCalls = data.content
+                .filter(block => block?.type === 'tool_use' && block.id && block.name)
+                .map(block => ({
+                    id: block.id, name: block.name, arguments: parseArguments(block.input),
+                }));
+            native = {protocol, model, content: data.content};
+            cut = data.stop_reason === 'max_tokens';
         }
     } else {
-        let value = data.choices?.[0]?.message?.content;
-        if (typeof value === 'string')
-            content = value;
+        let reply = data.choices?.[0]?.message;
+        if (typeof reply?.content === 'string')
+            content = reply.content;
+        if (Array.isArray(reply?.tool_calls)) {
+            toolCalls = reply.tool_calls
+                .filter(call => call?.function?.name)
+                .map((call, i) => ({
+                    // Some servers leave it out
+                    id: call.id || `call_${i}_${Date.now()}`,
+                    name: call.function.name,
+                    arguments: parseArguments(call.function.arguments),
+                }));
+        }
+        native = {protocol, model, reasoning: reply?.reasoning_content};
+        cut = data.choices?.[0]?.finish_reason === 'length';
+    }
+
+    if (toolCalls.length > 0) {
+        // Half a command may do something else
+        if (cut)
+            return {content: null, error: 'The reply was too long'};
+        return {content, error: null, toolCalls, native};
     }
 
     if (!content)

@@ -15,11 +15,16 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 import AccountsService from 'gi://AccountsService';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
 
 import { _ } from './translations.js';
-import { ChatbotSettings, PrayaChatbotPanel } from './chatbot.js';
+import { ChatbotAPI, ChatHistoryFile, ChatbotSettings } from './chatbot.js';
+import { chatRecord } from './chatHistory.js';
+import { ChatSession } from './chatSession.js';
+import { callTool, getSystemPrompt, listTools } from './chatTools.js';
+import { ChatWindow } from './chatWindow.js';
 import { connectClickHandler, enableTouchScroll, lockHorizontalScroll } from './touch-helper.js';
 import { DragReorder } from './dragReorder.js';
 import { moveFavourite, moveItem } from './favouriteOrder.js';
@@ -45,7 +50,6 @@ import {
     MARGIN_BOTTOM_BAR,
     CONTEXT_MENU_BLINK_MS,
     SEARCH_DEBOUNCE_MS,
-    CHATBOT_PANEL_WIDTH,
     FAVOURITES_FILE
 } from './constants.js';
 import { panelStateForProgress } from './overviewLayout.js';
@@ -125,10 +129,9 @@ class PrayaIndicator extends PanelMenu.Button {
 
         // Chatbot state
         this._chatbotSettings = new ChatbotSettings();
-        this._isChatbotMode = false;
-        this._chatbotPanel = null;
-        this._chatbotMessages = []; // Preserve messages across panel hide/show
-        this._isTransitioningChatbot = false; // Prevent panel hide during transition
+        // The conversation goes on while its window is closed
+        this._chatSession = null;
+        this._chatWindow = null;
         this._servicesConfig = this._loadServicesConfig(); // Load AI enabled state
         this._mainMenuHoverActivate = this._servicesConfig.mainMenuHoverActivate || false;
 
@@ -865,9 +868,7 @@ class PrayaIndicator extends PanelMenu.Button {
     focusOverviewPanel() {
         if (!this._followsOverview || this._overviewHideRequested)
             return;
-        if (this._isChatbotMode && this._chatbotPanel)
-            this._chatbotPanel.focusInput();
-        else if (this._searchEntry && !this._searchEntryHasFocus())
+        if (this._searchEntry && !this._searchEntryHasFocus())
             this._searchEntry.grab_key_focus();
     }
 
@@ -897,6 +898,9 @@ class PrayaIndicator extends PanelMenu.Button {
         // Prevent overlapping show/hide transitions
         if (this._isPanelTransitioning) return;
         this._isPanelTransitioning = true;
+
+        // The menu takes the place of the chat, which goes on without its window
+        this._chatWindow?.close();
 
         // Clean up any existing hover zone first to prevent orphaned zones
         if (this._hoverZone) {
@@ -1005,15 +1009,8 @@ class PrayaIndicator extends PanelMenu.Button {
         // Apply transparency to backgrounds only; labels and icons stay opaque.
         this._applyPanelBackgroundOpacity();
 
-        // Check if we should restore chatbot mode
-        if (this._isChatbotMode) {
-            // Restore chatbot mode
-            this._restoreChatbotMode();
-        } else {
-            // Show main menu
-            this._navigationStack = [];
-            this._showMainMenu(false);
-        }
+        this._navigationStack = [];
+        this._showMainMenu(false);
 
         // Start with opacity 0 and off-screen to the left for slide-in animation
         this._panel.opacity = 0;
@@ -1051,10 +1048,7 @@ class PrayaIndicator extends PanelMenu.Button {
             // Can be typed in, and closed again, while it opens
             this._isPanelTransitioning = false;
             this._notch.open();
-            if (this._isChatbotMode && this._chatbotPanel)
-                this._chatbotPanel.focusInput();
-            else
-                this._searchEntry?.grab_key_focus();
+            this._searchEntry?.grab_key_focus();
         } else {
             this._panel.ease({
                 opacity: 255,
@@ -1066,9 +1060,7 @@ class PrayaIndicator extends PanelMenu.Button {
                     if (this._panelVisible)
                         this._takeKeyboard();
                     // Grab keyboard focus
-                    if (this._isChatbotMode && this._chatbotPanel) {
-                        this._chatbotPanel.focusInput();
-                    } else if (this._searchEntry) {
+                    if (this._searchEntry) {
                         this._searchEntry.grab_key_focus();
                     }
                 }
@@ -1168,7 +1160,6 @@ class PrayaIndicator extends PanelMenu.Button {
                 }
 
                 // Check if click is outside the panel (with margins)
-                // Use actual panel width to handle chatbot mode (400px) vs normal mode (325px)
                 // Account for monitor offset for multi-monitor setups
                 let monitor = this._currentMonitor;
                 let currentPanelWidth = this._panel ? this._panel.width : PANEL_WIDTH;
@@ -1222,6 +1213,7 @@ class PrayaIndicator extends PanelMenu.Button {
         // Built anew the next time it opens
         if (this._panelVisible)
             this._hidePanel({ immediate: true });
+        this._chatWindow?.close({ immediate: true });
     }
 
     // In the notch style the panel is only as tall as what is in it. Call when
@@ -1240,9 +1232,9 @@ class PrayaIndicator extends PanelMenu.Button {
             total: this._availableHeight,
             options: powerOptionsBox._expanded ? powerOptionsBox._targetHeight : 0,
         };
-        // Header and bottom without the power options; not shown in the chat
+        // Header and bottom without the power options
         let rest = null;
-        if (!this._isChatbotMode) {
+        {
             let content = this._slidingContainer.get_last_child();
             let scrollView = content instanceof St.ScrollView
                 ? content : content?.get_first_child();
@@ -1404,9 +1396,8 @@ class PrayaIndicator extends PanelMenu.Button {
             return;
         }
 
-        // Don't schedule hide if context menu is open or transitioning chatbot
-        if (this._contextMenu || this._isTransitioningChatbot ||
-            this._favouritesDrag?.isDragging) {
+        // Don't schedule hide if context menu is open
+        if (this._contextMenu || this._favouritesDrag?.isDragging) {
             return;
         }
 
@@ -1422,8 +1413,7 @@ class PrayaIndicator extends PanelMenu.Button {
         this._hoverTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
             this._hoverTimeoutId = null;
             // Double-check context menu isn't open and not transitioning when timeout fires
-            if (!this._contextMenu && !this._isTransitioningChatbot &&
-                !this._favouritesDrag?.isDragging) {
+            if (!this._contextMenu && !this._favouritesDrag?.isDragging) {
                 this._hidePanel();
             }
             return GLib.SOURCE_REMOVE;
@@ -1456,13 +1446,6 @@ class PrayaIndicator extends PanelMenu.Button {
 
         // Close context menu first
         this._closeContextMenu();
-
-        // Preserve chatbot messages before destroying panel (keep _isChatbotMode flag)
-        if (this._chatbotPanel) {
-            this._chatbotMessages = this._chatbotPanel.getMessages();
-            this._chatbotPanel.destroy();
-            this._chatbotPanel = null;
-        }
 
         if (this._hoverTimeoutId) {
             GLib.source_remove(this._hoverTimeoutId);
@@ -3892,171 +3875,190 @@ class PrayaIndicator extends PanelMenu.Button {
         this._animateSlide(scrollView, 'forward');
     }
 
+    // ------------------------------------------------------------------
+    // The AI chat: chatWindow.js. The menu turns into it.
+    // ------------------------------------------------------------------
     _enterChatbotMode(initialMessage) {
-        if (this._isChatbotMode) return;
-
-        this._isChatbotMode = true;
-
-        // Hide header search and bottom section
-        if (this._header) {
-            this._header.hide();
+        let from = null;
+        if (this._notch && this._panel && !this._followsOverview) {
+            let [x] = this._panel.get_transformed_position();
+            from = { x, width: this._panel.width, height: this._panel.height };
         }
-        if (this._bottomSection) {
-            this._bottomSection.hide();
-        }
+        this._openChat({ from, message: initialMessage });
+    }
 
-        // Clear the sliding container
-        if (this._slidingContainer) {
-            this._slidingContainer.destroy_all_children();
-        }
-
-        // Get available height for chatbot panel
-        let availableHeight = this._availableHeight;
-
-        // Create chatbot panel with calculated height
-        this._chatbotPanel = new PrayaChatbotPanel(this._chatbotSettings, () => {
-            this._exitChatbotMode();
-        }, availableHeight);
-
-        // Hide sliding container
-        this._slidingContainer.hide();
-
-        // Animate panel width from 325px to 400px with slow slide animation
-        let chatbotAnimationDuration = 400;
-        this._panel.ease({
-            width: CHATBOT_PANEL_WIDTH,
-            duration: chatbotAnimationDuration,
-            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-        });
-
-        // Update hover zone width
-        if (this._hoverZone) {
-            this._hoverZone.ease({
-                width: CHATBOT_PANEL_WIDTH + this._marginsX,
-                duration: chatbotAnimationDuration,
-                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+    _getChatSession(saved = null) {
+        if (!this._chatSession) {
+            let api = new ChatbotAPI(this._chatbotSettings);
+            this._chatId = saved?.id ?? GLib.uuid_string_random();
+            this._chatSession = new ChatSession({
+                ask: (request, signal) => api.ask(request, signal),
+                listTools: () => listTools(this._chatbotSettings.toolSources),
+                callTool,
+                getSystem: getSystemPrompt,
+                onWaiting: () => this._onChatWaiting(),
+                onIdle: () => this._saveChat(),
+                isAutonomous: () => this._chatbotSettings.autonomous,
+                // A copy: the list of past ones stays as it is in the file
+                saved: saved && JSON.parse(JSON.stringify(
+                    { items: saved.items, history: saved.history })),
             });
         }
+        return this._chatSession;
+    }
 
-        this._fitPanelHeight();
+    _getChatHistory() {
+        this._chatHistory ??= new ChatHistoryFile();
+        return this._chatHistory;
+    }
 
-        // Add chatbot panel directly to main panel (after header, which is hidden)
-        this._chatbotPanel.set_width(CHATBOT_PANEL_WIDTH);
-        this._panel.add_child(this._chatbotPanel);
-
-        // Send initial message if provided
-        if (initialMessage) {
-            this._chatbotPanel.sendInitialMessage(initialMessage);
-        } else {
-            // Focus input
-            GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-                if (this._chatbotPanel) {
-                    this._chatbotPanel.focusInput();
-                }
-                return GLib.SOURCE_REMOVE;
-            });
+    // Keep the conversation among the past ones
+    _saveChat() {
+        let session = this._chatSession;
+        if (!session)
+            return;
+        try {
+            let record = chatRecord(this._chatId, session.items, session.history,
+                Math.floor(Date.now() / 1000));
+            if (record)
+                this._getChatHistory().save(record);
+        } catch (e) {
+            logError(e, 'Praya: could not keep the chat');
         }
     }
 
-    _restoreChatbotMode() {
-        // Hide header and bottom section
-        if (this._header) {
-            this._header.hide();
-        }
-        if (this._bottomSection) {
-            this._bottomSection.hide();
-        }
-
-        // Hide sliding container
-        if (this._slidingContainer) {
-            this._slidingContainer.hide();
-        }
-
-        // Get available height for chatbot panel
-        let availableHeight = this._availableHeight;
-
-        // Create chatbot panel with calculated height
-        this._chatbotPanel = new PrayaChatbotPanel(this._chatbotSettings, () => {
-            this._exitChatbotMode();
-        }, availableHeight);
-
-        // Set panel width immediately (no animation on restore)
-        this._panel.width = CHATBOT_PANEL_WIDTH;
-        if (this._hoverZone) {
-            this._hoverZone.width = CHATBOT_PANEL_WIDTH + this._marginsX;
-        }
-
-        // Add chatbot panel directly to main panel
-        this._chatbotPanel.set_width(CHATBOT_PANEL_WIDTH);
-        this._panel.add_child(this._chatbotPanel);
-
-        // Restore previous messages
-        if (this._chatbotMessages && this._chatbotMessages.length > 0) {
-            this._chatbotPanel.restoreMessages(this._chatbotMessages);
-        }
+    // It ends. While busy it was not kept yet as it is now.
+    _dropChatSession() {
+        if (this._chatSession?.busy)
+            this._saveChat();
+        this._chatSession?.destroy();
+        this._chatSession = null;
+        this._chatSource?.destroy();
     }
 
-    _exitChatbotMode() {
-        if (!this._isChatbotMode) return;
+    // Another conversation in the window: a new one, or a past one
+    _switchChat(saved = null) {
+        this._dropChatSession();
+        this._chatWindow?.setSession(this._getChatSession(saved));
+    }
 
-        // Set flag to prevent panel from hiding during transition
-        this._isTransitioningChatbot = true;
-
-        this._isChatbotMode = false;
-        this._chatbotMessages = []; // Clear saved messages
-
-        // Destroy chatbot panel
-        if (this._chatbotPanel) {
-            this._chatbotPanel.destroy();
-            this._chatbotPanel = null;
+    // Returns whether the list is still on screen
+    _removePastChat(id) {
+        let open = id === this._chatId;
+        // The one that is open would be kept again
+        if (open) {
+            this._chatSession?.destroy();
+            this._chatSession = null;
+            this._chatSource?.destroy();
         }
+        this._getChatHistory().remove(id);
+        if (open)
+            this._chatWindow?.setSession(this._getChatSession());
+        return !open;
+    }
 
-        // Show header and bottom section
-        if (this._header) {
-            this._header.show();
-        }
-        if (this._bottomSection) {
-            this._bottomSection.show();
-        }
+    _openChat({ from = null, message = '' } = {}) {
+        if (this._chatWindow?.isOpen)
+            return;
 
-        // Get available height
-        let availableHeight = this._availableHeight;
-
-        let effectiveWidth = this._getEffectivePanelWidth();
-
-        // Animate panel width back to menu width
-        this._panel.ease({
-            width: effectiveWidth,
-            duration: ANIMATION_DURATION,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-        });
-
-        // Update hover zone width
-        if (this._hoverZone) {
-            this._hoverZone.ease({
-                width: effectiveWidth + this._marginsX,
-                duration: ANIMATION_DURATION,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            });
-        }
-
-        // Show and reset sliding container
-        this._slidingContainer.show();
-        this._slidingContainer.set_size(effectiveWidth, availableHeight - HEADER_HEIGHT - this._bottomSectionBaseHeight);
-
-        // Show main menu (this will recreate the search entry)
-        this._navigationStack = [];
-        this._isSearchActive = false;
-        this._showMainMenu(false);
-
-        // Focus search entry and clear transition flag after transition
-        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-            this._isTransitioningChatbot = false;
-            if (this._searchEntry) {
-                this._searchEntry.grab_key_focus();
+        // It has a keyboard grab of its own, as the overview has
+        if (Main.overview.visible) {
+            if (!this._chatOverviewId) {
+                this._chatOverviewId = Main.overview.connect('hidden', () => {
+                    Main.overview.disconnect(this._chatOverviewId);
+                    this._chatOverviewId = 0;
+                    this._openChat({ message });
+                });
             }
-            return GLib.SOURCE_REMOVE;
-        });
+            if (this._followsOverview)
+                this._hidePanel();
+            else
+                Main.overview.hide();
+            return;
+        }
+
+        if (this._panelVisible) {
+            this._panel?.remove_all_transitions();
+            this._notch?.stop();
+            this._isPanelTransitioning = false;
+            this._hidePanel({ immediate: true });
+        }
+        // Still closing
+        this._chatWindow?.close({ immediate: true });
+        this._chatWindow = null;
+
+        this._chatbotSettings.reload();
+        let session = this._getChatSession();
+        if (message && session.busy)
+            session.draft = message;
+        try {
+            this._chatWindow = new ChatWindow({
+                button: this,
+                session,
+                settings: this._chatbotSettings,
+                notchStyle: !!this._notchStyle,
+                from,
+                isKeyboard: actor => this._isOnScreenKeyboardActor(actor),
+                onEnd: () => this._endChat(),
+                onNew: () => this._switchChat(),
+                history: {
+                    list: () => this._getChatHistory().chats,
+                    open: id => this._switchChat(this._getChatHistory().get(id)),
+                    remove: id => this._removePastChat(id),
+                },
+            });
+        } catch (e) {
+            logError(e, 'Praya: could not open the AI chat');
+            return;
+        }
+        this._chatSource?.destroy();
+        if (message && !session.busy)
+            session.send(message).catch(logError);
+    }
+
+    /** Open or close the chat, also when there is none yet. */
+    toggleChat() {
+        if (this._chatWindow?.isOpen) {
+            this._chatWindow.close();
+            return;
+        }
+        this._chatbotSettings.reload();
+        if (this._isAIEnabled() && this._chatbotSettings.isConfigured())
+            this._openChat();
+    }
+
+    /** Close the chat. The conversation goes on. */
+    closeChat() {
+        this._chatWindow?.close();
+    }
+
+    _endChat() {
+        this._dropChatSession();
+        this._chatWindow?.close();
+    }
+
+    // The AI wants to use a tool. Not said which: others may see the screen.
+    _onChatWaiting() {
+        if (this._chatWindow?.isOpen)
+            return;
+        let title = _('Artificial Intelligence');
+        let body = _('Waiting for your answer');
+        try {
+            if (!this._chatSource) {
+                this._chatSource = new MessageTray.Source({
+                    title, iconName: 'dialog-question-symbolic',
+                });
+                this._chatSource.connect('destroy', () => (this._chatSource = null));
+                Main.messageTray.add(this._chatSource);
+            }
+            let notification = new MessageTray.Notification({
+                source: this._chatSource, title, body,
+            });
+            notification.connect('activated', () => this._openChat());
+            this._chatSource.addNotification(notification);
+        } catch (e) {
+            Main.notify(title, body);
+        }
     }
 
     _loadServicesConfig() {
@@ -4169,6 +4171,14 @@ class PrayaIndicator extends PanelMenu.Button {
             this._appSystem.disconnect(this._installedChangedId);
             this._installedChangedId = null;
         }
+        if (this._chatOverviewId)
+            Main.overview.disconnect(this._chatOverviewId);
+        this._chatOverviewId = 0;
+        this._chatSession?.destroy();
+        this._chatSession = null;
+        this._chatSource?.destroy();
+        this._chatWindow?.close({ immediate: true });
+        this._chatWindow = null;
         // Force cleanup regardless of transition state
         this._isPanelTransitioning = false;
         this._hidePanel();

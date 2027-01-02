@@ -344,7 +344,6 @@
 }
 
 .praya-indicator-arrow StIcon {
-    icon-size: 16px;
 }
 
 /* Taskbar */
@@ -542,139 +541,239 @@
     text-align: center;
 }
 
-/* Chatbot Panel Styles */
-.praya-chatbot-panel {
+/* The AI chat (chatView.js) */
+.praya-chat-window {
     background-color: #2d2d2d;
-    border-radius: 16px;
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
 }
 
-.praya-chatbot-header {
-    background-color: #383838;
-    padding: 12px 16px;
-    border-radius: 16px 16px 0 0;
-    border-bottom: 1px solid #404040;
-}
-
-.praya-chatbot-icon {
-    color: #62a0ea;
-    margin-right: 8px;
-}
-
-.praya-chatbot-title {
-    font-size: 1.1em;
-    font-weight: bold;
+.praya-chat {
     color: #ffffff;
 }
 
-.praya-chatbot-model {
-    font-size: 0.8em;
-    color: #888888;
+.praya-chat-header {
+    padding: 10px 12px 2px 24px;
 }
 
-.praya-chatbot-close-btn {
-    background-color: transparent;
-    border-radius: 20px;
+.praya-chat-title {
+    font-size: 0.9em;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.praya-chat-close {
+    border-radius: 99px;
     padding: 8px;
+    color: rgba(255, 255, 255, 0.7);
 }
 
-.praya-chatbot-close-btn:hover {
-    background-color: #505050;
+.praya-chat-close:hover,
+.praya-chat-close:focus,
+.praya-chat-copy:hover,
+.praya-chat-copy:focus,
+.praya-chat-tool:hover,
+.praya-chat-tool:focus {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
 }
 
-.praya-chatbot-scroll-container {
-    background-color: transparent;
+.praya-chat-messages {
+    padding: 8px 0 20px 0;
+    spacing: 14px;
 }
 
-.praya-chatbot-scroll {
-    background-color: transparent;
-}
-
-.praya-chatbot-scroll StScrollBar {
-    padding: 4px;
-    margin-right: 2px;
-}
-
-.praya-chatbot-messages {
-    padding: 12px 12px 24px 12px;
+.praya-chat-row {
     spacing: 8px;
 }
 
-.praya-chatbot-messages > * {
-    /* Ensure each message row doesn't shrink */
-    min-height: 20px;
+.praya-chat-text {
+    font-size: 1.05em;
+    color: #f2f2f2;
 }
 
-.praya-chatbot-message-user {
-    background-color: #3584e4;
-    border-radius: 12px 12px 4px 12px;
+.praya-chat-user-row {
+    padding-left: 90px;
+}
+
+.praya-chat-user {
+    background-color: rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    padding: 8px 14px;
+}
+
+.praya-chat-code {
+    font-family: monospace;
+    font-size: 0.95em;
+    color: #e6e6e6;
+    background-color: rgba(255, 255, 255, 0.07);
+    border-radius: 10px;
     padding: 10px 14px;
-    margin-left: 60px;
-    margin-right: 8px;
 }
 
-.praya-chatbot-message-assistant {
-    background-color: #404040;
-    border-radius: 12px 12px 12px 4px;
+.praya-chat-copy {
+    border-radius: 8px;
+    padding: 6px;
+    color: rgba(255, 255, 255, 0.45);
+}
+
+.praya-chat-thinking,
+.praya-chat-tool-summary {
+    color: rgba(255, 255, 255, 0.5);
+}
+
+.praya-chat-tool {
+    border-radius: 8px;
+    padding: 5px 8px;
+    margin-left: -8px;
+}
+
+.praya-chat-tool-line {
+    spacing: 8px;
+}
+
+.praya-chat-icon {
+    icon-size: 16px;
+}
+
+.praya-chat-copy .praya-chat-icon,
+.praya-chat-tool-icon {
+    icon-size: 14px;
+}
+
+.praya-chat-tool-icon {
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.praya-chat-tool-failed {
+    color: #ff7b72;
+}
+
+.praya-chat-tool-title {
+    font-weight: bold;
+    color: rgba(255, 255, 255, 0.8);
+}
+
+.praya-chat-error {
+    spacing: 10px;
     padding: 10px 14px;
-    margin-right: 60px;
-    margin-left: 8px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 123, 114, 0.45);
+    color: #ff7b72;
 }
 
-.praya-chatbot-message-text {
-    color: #ffffff;
+.praya-chat-error .praya-chat-text {
+    font-family: monospace;
+    font-weight: bold;
     font-size: 0.95em;
 }
 
-/* Allow text selection */
-.praya-chatbot-message-text:focus {
-    background-color: transparent;
+.praya-chat-question {
+    spacing: 10px;
+    padding: 14px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
 }
 
-.praya-chatbot-typing {
-    opacity: 0.7;
+.praya-chat-question-title {
+    font-weight: bold;
 }
 
-.praya-chatbot-typing-text {
-    font-style: italic;
-}
-
-.praya-chatbot-input-area {
-    background-color: #383838;
-    padding: 8px 12px;
-    border-radius: 0 0 16px 16px;
-    border-top: 1px solid #404040;
+.praya-chat-answers {
     spacing: 8px;
 }
 
-.praya-chatbot-input {
-    background-color: #404040;
-    border-radius: 12px;
-    padding: 10px 14px;
+.praya-chat-answer {
+    border-radius: 8px;
+    padding: 6px 14px;
+    background-color: rgba(255, 255, 255, 0.1);
     color: #ffffff;
-    font-size: 1em;
-    caret-color: #ffffff;
-    min-height: 48px;
 }
 
-.praya-chatbot-input:focus {
-    background-color: #505050;
+.praya-chat-answer:hover,
+.praya-chat-answer:focus {
+    background-color: rgba(255, 255, 255, 0.2);
 }
 
-.praya-chatbot-input StLabel {
-    color: #888888;
-    padding-top: 0;
-}
-
-.praya-chatbot-send-btn {
+.praya-chat-answer-main {
     background-color: #3584e4;
-    border-radius: 12px;
-    padding: 12px;
-    min-height: 48px;
-    min-width: 48px;
 }
 
-.praya-chatbot-send-btn:hover {
+.praya-chat-answer-main:hover,
+.praya-chat-answer-main:focus {
     background-color: #4a90e2;
+}
+
+.praya-chat-input {
+    margin-bottom: 22px;
+    padding: 6px 8px 8px 8px;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.praya-chat-entry {
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 8px 8px 12px 8px;
+    font-size: 1.05em;
+    color: #ffffff;
+    caret-color: #ffffff;
+    selection-background-color: #3584e4;
+}
+
+.praya-chat-entry StLabel {
+    color: rgba(255, 255, 255, 0.4);
+}
+
+.praya-chat-bar {
+    spacing: 10px;
+    padding-left: 8px;
+}
+
+.praya-chat-provider {
+    font-weight: bold;
+    color: rgba(255, 255, 255, 0.8);
+}
+
+.praya-chat-history {
+    padding: 8px 0 20px 0;
+    spacing: 2px;
+}
+
+.praya-chat-history-row {
+    spacing: 6px;
+}
+
+.praya-chat-history-item {
+    border-radius: 8px;
+    padding: 6px 10px;
+}
+
+.praya-chat-history-item:hover,
+.praya-chat-history-item:focus {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.praya-chat-autonomous {
+    color: #f6d32d;
+}
+
+.praya-chat-model {
+    color: rgba(255, 255, 255, 0.5);
+}
+
+.praya-chat-send {
+    border-radius: 8px;
+    padding: 7px;
+    background-color: #ffffff;
+    color: #1e1e1e;
+}
+
+.praya-chat-send:hover,
+.praya-chat-send:focus {
+    background-color: #d8d8d8;
 }
 
 /* Bad Posture Overlay Styles */
@@ -835,18 +934,13 @@
 .praya-panel-notch,
 .praya-panel-notch .praya-panel-header,
 .praya-panel-notch .praya-bottom-section,
-.praya-panel-notch .praya-user-item,
-.praya-panel-notch .praya-chatbot-panel,
-.praya-panel-notch .praya-chatbot-header,
-.praya-panel-notch .praya-chatbot-input-area {
+.praya-panel-notch .praya-user-item {
     background-color: transparent;
     border-color: transparent;
     box-shadow: none;
 }
 
 .praya-panel-notch .praya-search-entry,
-.praya-panel-notch .praya-chatbot-input,
-.praya-panel-notch .praya-chatbot-message-assistant,
 .praya-panel-notch .praya-separator,
 .praya-panel-notch .praya-power-options {
     background-color: rgba(255, 255, 255, 0.12);
@@ -854,7 +948,6 @@
 
 .praya-panel-notch .praya-search-entry:focus,
 .praya-panel-notch .praya-back-button:hover,
-.praya-panel-notch .praya-chatbot-close-btn:hover,
 .praya-panel-notch .praya-user-item:hover,
 .praya-panel-notch .praya-grid-item:hover,
 .praya-panel-notch .praya-grid-item.praya-menu-item-focused,
