@@ -478,3 +478,31 @@ test('the language of the voice input', async () => {
     ]), 'cari berkas noctua buka firefox');
     assert.equal(voicePrompt([]), '');
 });
+
+test('a message with images, for both protocols', async () => {
+    const { buildRequest, PROTOCOL_OPENAI, PROTOCOL_ANTHROPIC } = await import('./chatbotEndpoint.js');
+    const messages = [
+        { role: 'user', content: 'What is this?', images: [{ type: 'image/png', data: 'QUJD' }, '/not/read.png'] },
+        { role: 'assistant', content: 'A cat.' },
+        { role: 'user', content: '', images: [{ type: 'image/jpeg', data: 'REVG' }] },
+        { role: 'user', content: 'thanks' },
+    ];
+    const openai = JSON.parse(buildRequest(PROTOCOL_OPENAI, 'm', 'k', messages).body).messages;
+    assert.deepEqual(openai[0].content, [
+        { type: 'text', text: 'What is this?' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } },
+    ]);
+    assert.deepEqual(openai[2].content, [
+        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,REVG' } },
+    ]);
+    assert.equal(openai[3].content, 'thanks');
+    const anthropic = JSON.parse(buildRequest(PROTOCOL_ANTHROPIC, 'm', 'k', messages).body).messages;
+    assert.deepEqual(anthropic[0].content, [
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'QUJD' } },
+        { type: 'text', text: 'What is this?' },
+    ]);
+    assert.deepEqual(anthropic[2].content, [
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'REVG' } },
+    ]);
+    assert.equal(anthropic[1].content, 'A cat.');
+});

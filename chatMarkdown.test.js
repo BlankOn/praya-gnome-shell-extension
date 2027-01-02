@@ -125,3 +125,24 @@ test('hidden characters are written out', () => {
     assert.equal(revealHidden('x\u{e0041}'), 'x\\u{e0041}');
     assert.equal(revealHidden('ls -la\n\tcafé 😀'), 'ls -la\n\tcafé 😀');
 });
+
+test('an image or a file on a line of its own', async () => {
+    const { parseMarkdown } = await import('./chatMarkdown.js');
+    let blocks = parseMarkdown([
+        'Here it is:',
+        '![A chart](/home/me/chart.png)',
+        '- ![](https://example.org/a_(1).png)',
+        '[report.pdf](~/Documents/report.pdf)',
+        '1. [data](file:///tmp/data%20set.csv)',
+        'See [the site](https://example.org) and ![inline](https://example.org/i.png) here.',
+        '[not a file](relative/path.txt)',
+    ].join('\n'));
+    assert.deepEqual(blocks.map(b => b.type), ['text', 'image', 'image', 'file', 'file', 'text']);
+    assert.deepEqual(blocks[1], { type: 'image', target: '/home/me/chart.png', label: 'A chart' });
+    assert.deepEqual(blocks[2], { type: 'image', target: 'https://example.org/a_(1).png', label: '' });
+    assert.deepEqual(blocks[3], { type: 'file', target: '~/Documents/report.pdf', label: 'report.pdf' });
+    assert.deepEqual(blocks[4], { type: 'file', target: 'file:///tmp/data%20set.csv', label: 'data' });
+    // In a sentence an image is a link, and a path is left as it was written
+    assert.deepEqual(blocks[5].links.map(l => l.url), ['https://example.org', 'https://example.org/i.png']);
+    assert.ok(blocks[5].markup.includes('[not a file](relative/path.txt)'));
+});

@@ -85,3 +85,17 @@ test('a broken file gives an empty list', () => {
         { ...good, id: 'b', items: [{ type: 'tool' }] }, { ...good, id: 'c', items: [null] }] });
     assert.deepEqual(parseChats(text), [good]);
 });
+
+test('images are kept with a message, and give it a title', async () => {
+    const { chatRecord, chatTitle } = await import('./chatHistory.js');
+    let items = [
+        { type: 'user', text: '', images: ['/i/a.png', 'relative.png'] },
+        { type: 'assistant', text: 'A cat.' },
+    ];
+    let record = chatRecord('c', items, [{ role: 'user', content: '', images: ['/i/a.png'] }], 1);
+    assert.equal(record.title, 'Image');
+    assert.deepEqual(record.items[0], { type: 'user', text: '', images: ['/i/a.png'] });
+    assert.deepEqual(record.items[1], { type: 'assistant', text: 'A cat.' });
+    assert.deepEqual(record.history[0].images, ['/i/a.png']);
+    assert.equal(chatTitle([{ type: 'user', text: 'hi', images: ['/i/a.png'] }]), 'hi');
+});

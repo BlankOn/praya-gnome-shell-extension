@@ -57,3 +57,42 @@ export function bars(levels, count) {
         out.push(levels[levels.length - count + i] ?? 0);
     return out;
 }
+
+// The keys that can open the chat, as GNOME names them. The first is the default.
+export const CHAT_KEYS = ['Super_R', 'Alt_R', 'Control_R'];
+
+/**
+ * @param {object} settings - of chatbot.json
+ * @returns {string} the key that opens the chat
+ */
+export function chatKey(settings) {
+    const key = settings?.chatKey;
+    return CHAT_KEYS.includes(key) ? key : CHAT_KEYS[0];
+}
+
+/**
+ * Whether the chat opens the moment the key goes down. Not for Alt and Ctrl:
+ * they are held for shortcuts all the time, so those open it when tapped
+ * alone, which is known when they are let go.
+ */
+export function opensOnPress(key) {
+    return key === 'Super_R';
+}
+
+// The icon shown while what was said is made into text: the tallest height of
+// each of its bars, and how long one wave over them takes
+const WAVE_SHAPE = [0.25, 0.45, 0.8, 0.6, 1, 0.6, 0.8, 0.45, 0.25];
+const WAVE_MS = 1100;
+const WAVE_LOW = 0.35;
+
+/**
+ * @param {number} ms - the time
+ * @returns {number[]} the heights of the bars of the icon then, from 0 to 1
+ */
+export function waveBars(ms) {
+    return WAVE_SHAPE.map((tall, i) => {
+        // A wave going through them from left to right
+        const phase = 2 * Math.PI * (ms / WAVE_MS - i / WAVE_SHAPE.length);
+        return tall * (WAVE_LOW + (1 - WAVE_LOW) * (0.5 + 0.5 * Math.sin(phase)));
+    });
+}

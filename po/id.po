@@ -900,6 +900,33 @@ msgstr "Bahasa Suara"
 msgid "Automatic"
 msgstr "Otomatis"
 
+msgid "AI Key"
+msgstr "Tombol AI"
+
+msgid "Right Super"
+msgstr "Super Kanan"
+
+msgid "Right Alt"
+msgstr "Alt Kanan"
+
+msgid "Right Ctrl"
+msgstr "Ctrl Kanan"
+
+msgid "Image"
+msgstr "Gambar"
+
+msgid "Show image"
+msgstr "Tampilkan gambar"
+
+msgid "Loading..."
+msgstr "Memuat..."
+
+msgid "Not an image"
+msgstr "Bukan gambar"
+
+msgid "not found"
+msgstr "tidak ditemukan"
+
 #~ msgid "Icon size"
 #~ msgstr "Ukuran ikon"
 

@@ -20,6 +20,7 @@ import {
 import {
     FLARE, animateClose, animateOpen, contentOpacity, createProgress, drawNotch, panelOverlap,
 } from './notchShape.js';
+import { notchClosed, notchOpened } from './openNotches.js';
 import { getPanelEnds } from './splitPanel.js';
 
 // In logical pixels
@@ -94,6 +95,8 @@ export class AgentExpansion extends PopupMenu.PopupMenuBase {
             return false;
 
         this.isOpen = true;
+        // One at a time: the chat and the like close
+        notchOpened(this, () => this.close());
         Main.uiGroup.set_child_above_sibling(this.actor, null);
         this.actor.show();
         this.relayout();
@@ -107,6 +110,7 @@ export class AgentExpansion extends PopupMenu.PopupMenuBase {
             return false;
 
         this.isOpen = false;
+        notchClosed(this);
         if (this._activeMenuItem)
             this._activeMenuItem.active = false;
         this.emit('shown-changed', false);
@@ -129,6 +133,7 @@ export class AgentExpansion extends PopupMenu.PopupMenuBase {
     }
 
     destroy() {
+        notchClosed(this);
         this.close({ animate: false });
         this._progress.remove_transition('value');
         this.sourceActor.disconnectObject(this);

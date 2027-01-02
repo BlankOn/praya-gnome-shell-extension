@@ -26,6 +26,14 @@ const INLINE = new RegExp([
     '~~(?=\\S)(?<strike>[^~\\n]*\\S)~~',
 ].join('|'), 'g');
 
+// `![label](target)` or `[label](file)` alone on a line, also as an item of a
+// list. An image may be on the internet; a file is on this computer.
+const SHOWN = new RegExp('^\\s*(?:[-*+]\\s+|\\d{1,9}[.)]\\s+)?(?:' +
+    '(?<image>!)\\[(?<label>[^\\[\\]\\n]*)\\]\\((?<target>(?:https?://|file://|~?/)[^\\s()]*(?:\\([^\\s()]*\\)[^\\s()]*)*)\\)' +
+    ')\\s*$');
+const HANDED = new RegExp('^\\s*(?:[-*+]\\s+|\\d{1,9}[.)]\\s+)?' +
+    '\\[(?<label>[^\\[\\]\\n]+)\\]\\((?<target>(?:file://|~?/)[^\\s()]*(?:\\([^\\s()]*\\)[^\\s()]*)*)\\)\\s*$');
+
 export function escapeMarkup(text) {
     return text
         // Not allowed in XML, so not in markup either
@@ -96,6 +104,9 @@ function inline(out, text, depth = 0) {
 function paragraph(lines) {
     let out = new Output();
     lines.forEach((line, i) => {
+        // An image in the middle of a sentence: a link to it
+        line = line.replace(/!\[([^\[\]\n]*)\]\((https?:\/\/[^\s()]+)\)/g,
+            (_all, label, url) => `[${label.trim() || url}](${url})`);
         if (i > 0)
             out.text('\n');
         let heading = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*$/);
@@ -126,7 +137,8 @@ function paragraph(lines) {
 /**
  * @param {string} text - Markdown
  * @returns {object[]} blocks to put below each other: {type: 'text', markup,
- *   links: [{start, end, url}]} or {type: 'code', text}
+ *   links: [{start, end, url}]}, {type: 'code', text}, {type: 'image', target,
+ *   label} (target: an address or a file) or {type: 'file', target, label}
  */
 export function parseMarkdown(text) {
     let blocks = [];
@@ -161,7 +173,16 @@ export function parseMarkdown(text) {
         } else if (!line.trim()) {
             end();
         } else {
-            lines.push(line);
+            // On a line of its own: an image to show, or a file to hand over
+            let shown = line.match(SHOWN) ?? line.match(HANDED);
+            if (shown) {
+                end();
+                blocks.push(shown.groups.image
+                    ? { type: 'image', target: shown.groups.target, label: shown.groups.label.trim() }
+                    : { type: 'file', target: shown.groups.target, label: shown.groups.label.trim() });
+            } else {
+                lines.push(line);
+            }
         }
     }
     if (code)

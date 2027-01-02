@@ -215,13 +215,27 @@ function anthropicMessages(messages, model) {
                 ];
             history.push({role: 'assistant', content: blocks});
         } else {
+            let images = m.role === 'user' ? sentImages(m) : [];
             history.push({
                 role: m.role === 'user' ? 'user' : 'assistant',
-                content: m.content,
+                content: images.length === 0 ? m.content : [
+                    ...images.map(image => ({
+                        type: 'image',
+                        source: {type: 'base64', media_type: image.type, data: image.data},
+                    })),
+                    // An empty text is refused
+                    ...m.content ? [{type: 'text', text: m.content}] : [],
+                ],
             });
         }
     }
     return history;
+}
+
+// The images of a message that were read: {type, data}, data in base64
+function sentImages(message) {
+    return (message.images ?? []).filter(image =>
+        image && typeof image.type === 'string' && typeof image.data === 'string');
 }
 
 function openaiMessages(messages, model) {
@@ -242,7 +256,17 @@ function openaiMessages(messages, model) {
                 })),
             };
         }
-        return {role: m.role === 'user' ? 'user' : 'assistant', content: m.content};
+        let images = m.role === 'user' ? sentImages(m) : [];
+        return {
+            role: m.role === 'user' ? 'user' : 'assistant',
+            content: images.length === 0 ? m.content : [
+                ...m.content ? [{type: 'text', text: m.content}] : [],
+                ...images.map(image => ({
+                    type: 'image_url',
+                    image_url: {url: `data:${image.type};base64,${image.data}`},
+                })),
+            ],
+        };
     });
 }
 
@@ -255,7 +279,8 @@ function openaiMessages(messages, model) {
  * @param {string} model - model name
  * @param {string} apiKey - API key, may be empty
  * @param {object[]} messages - chat history: {role: 'user' or 'assistant',
- *   content}, with {toolCalls, native} from parseResponse() when the model
+ *   content}, a user's with {images: [{type, data}]} (data in base64) when it
+ *   has images, with {toolCalls, native} from parseResponse() when the model
  *   called tools, and then {role: 'tool', id, content, isError} for each
  * @param {object} [options]
  * @param {object[]} [options.tools] - {name, description, inputSchema} of each

@@ -5,7 +5,13 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 import GLib from 'gi://GLib';
+import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
+
+import {
+    MAX_IMAGE_BYTES, imageExtension, imageType, usedImages,
+} from './chatImages.js';
+import { chatKey } from './chatVoice.js';
 import Soup from 'gi://Soup?version=3.0';
 
 import { CHATBOT_SETTINGS_FILE } from './constants.js';
@@ -145,6 +151,11 @@ export class ChatbotSettings {
         this.save();
     }
 
+    // The key that opens the chat: Super_R, Alt_R or Control_R
+    get chatKey() {
+        return chatKey(this._settings);
+    }
+
     // The language spoken to the voice input, '' to have it guessed
     get voiceLanguage() {
         return voiceLanguage(this._settings);
@@ -195,7 +206,9 @@ export class ChatbotAPI {
             return {content: null, error: `Invalid endpoint URL: ${e.message}`};
         }
 
-        let {headers, body} = buildRequest(protocol, model, apiKey, messages, {tools, system});
+        // The images of the messages are files: read for the request
+        let {headers, body} = buildRequest(
+            protocol, model, apiKey, new ChatImages().resolve(messages), {tools, system});
         try {
             let {status, text} = await this._post(uri, headers, body, signal);
             return parseResponse(protocol, status, text, model);
@@ -337,6 +350,8 @@ export class ChatHistoryFile {
     remove(id) {
         this._chats = removeChat(this.chats, id);
         this._write();
+        // Its images are of no use any more
+        new ChatImages().prune(this._chats);
     }
 
     _write() {
@@ -367,5 +382,162 @@ export class ChatHistoryFile {
             this._writing = false;
             console.warn(`Praya: could not save the chats: ${e.message}`);
         }
+    }
+}
+
+// The longest side of an image that was too big, when made smaller
+const SHRUNK_SIDE = 2000;
+// Of an image from the internet
+const MAX_DOWNLOAD_BYTES = 12 * 1024 * 1024;
+// Not yet in a kept chat: it may still be on its way into one
+const PRUNE_AFTER_SECONDS = 24 * 60 * 60;
+
+/**
+ * The images of the chats: those the user gave, as files that only the user
+ * can read, and those shown from the internet.
+ */
+export class ChatImages {
+    constructor() {
+        this._dir = GLib.build_filenamev([GLib.get_user_state_dir(), 'praya', 'chat-images']);
+        this._cache = GLib.build_filenamev([GLib.get_user_cache_dir(), 'praya', 'chat-images']);
+    }
+
+    _write(dir, data, type) {
+        GLib.mkdir_with_parents(dir, 0o700);
+        let name = GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, new GLib.Bytes(data));
+        let path = GLib.build_filenamev([dir, `${name}.${imageExtension(type)}`]);
+        Gio.File.new_for_path(path).replace_contents(data, null, false,
+            Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+        return path;
+    }
+
+    // As a kind the providers take, and not too big for them
+    _fit(data, type) {
+        if (imageExtension(type) && data.length <= MAX_IMAGE_BYTES)
+            return {data, type};
+        let loader = new GdkPixbuf.PixbufLoader();
+        loader.write(data);
+        loader.close();
+        let pixbuf = loader.get_pixbuf();
+        if (!pixbuf)
+            throw new Error('Not an image');
+        let scale = Math.min(1, SHRUNK_SIDE / Math.max(pixbuf.get_width(), pixbuf.get_height()));
+        if (data.length > MAX_IMAGE_BYTES && scale < 1) {
+            pixbuf = pixbuf.scale_simple(Math.round(pixbuf.get_width() * scale),
+                Math.round(pixbuf.get_height() * scale), GdkPixbuf.InterpType.BILINEAR);
+        }
+        // A photo is small as JPEG, which has nothing to see through
+        let jpeg = data.length > MAX_IMAGE_BYTES && !pixbuf.get_has_alpha();
+        let [, buffer] = jpeg
+            ? pixbuf.save_to_bufferv('jpeg', ['quality'], ['85'])
+            : pixbuf.save_to_bufferv('png', [], []);
+        if (buffer.length > MAX_IMAGE_BYTES)
+            throw new Error('The image is too big');
+        return {data: buffer, type: jpeg ? 'image/jpeg' : 'image/png'};
+    }
+
+    /**
+     * Keep an image that the user gave.
+     *
+     * @param {Uint8Array} data
+     * @param {string} type - as image/png
+     * @returns {string} the path of its file
+     */
+    save(data, type) {
+        let fit = this._fit(data, type);
+        return this._write(this._dir, fit.data, fit.type);
+    }
+
+    /** Keep a copy of an image that is a file. */
+    copy(path) {
+        let [, data] = Gio.File.new_for_path(path).load_contents(null);
+        return this.save(data, imageType(path));
+    }
+
+    /** @returns {?object} {type, data}, data in base64, or null when it is gone */
+    read(path) {
+        try {
+            let type = imageType(path);
+            let [, data] = Gio.File.new_for_path(path).load_contents(null);
+            return type && data.length <= MAX_IMAGE_BYTES ? {type, data: GLib.base64_encode(data)} : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /** The messages with their images read, for a request. */
+    resolve(messages) {
+        return (messages ?? []).map(message => (Array.isArray(message.images)
+            ? {...message, images: message.images.map(path => this.read(path)).filter(Boolean)}
+            : message));
+    }
+
+    /** @returns {?object} {width, height} of an image file, or null */
+    size(path) {
+        try {
+            let [format, width, height] = GdkPixbuf.Pixbuf.get_file_info(path);
+            return format && width > 0 && height > 0 ? {width, height} : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /** Remove the images that no kept chat uses. */
+    prune(chats) {
+        let used = usedImages(chats);
+        let now = GLib.get_real_time() / 1000000;
+        for (let dir of [this._dir, this._cache]) {
+            try {
+                let files = Gio.File.new_for_path(dir).enumerate_children(
+                    'standard::name,time::modified', Gio.FileQueryInfoFlags.NONE, null);
+                let info;
+                while ((info = files.next_file(null))) {
+                    let path = GLib.build_filenamev([dir, info.get_name()]);
+                    let age = now - info.get_attribute_uint64('time::modified');
+                    if (!used.has(path) && age > PRUNE_AFTER_SECONDS)
+                        Gio.File.new_for_path(path).delete(null);
+                }
+            } catch (e) {
+                // No images yet
+            }
+        }
+    }
+
+    /**
+     * Fetch an image from the internet, to show it.
+     *
+     * @param {string} url - http or https
+     * @returns {Promise<string>} the path of its file
+     */
+    async download(url) {
+        if (!/^https?:\/\//.test(url))
+            throw new Error('Not an address on the internet');
+        let session = new Soup.Session({timeout: REQUEST_TIMEOUT_SECONDS});
+        let message = Soup.Message.new('GET', url);
+        if (!message)
+            throw new Error('Not an address');
+        let bytes = await new Promise((resolve, reject) => {
+            session.send_and_read_async(message, GLib.PRIORITY_DEFAULT, null, (source, result) => {
+                try {
+                    resolve(source.send_and_read_finish(result));
+                } catch (e) {
+                    reject(e);
+                }
+            });
+        });
+        if (message.get_status() !== 200)
+            throw new Error(`HTTP ${message.get_status()}`);
+        let data = bytes.get_data() ?? new Uint8Array();
+        if (data.length === 0 || data.length > MAX_DOWNLOAD_BYTES)
+            throw new Error('The image is too big');
+        // Whatever it says it is: only what reads as an image is kept
+        let loader = new GdkPixbuf.PixbufLoader();
+        loader.write(data);
+        loader.close();
+        let pixbuf = loader.get_pixbuf();
+        if (!pixbuf)
+            throw new Error('Not an image');
+        let [, buffer] = pixbuf.save_to_bufferv('png', [], []);
+        return this._write(this._cache, buffer, 'image/png');
     }
 }

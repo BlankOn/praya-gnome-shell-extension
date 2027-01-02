@@ -21,7 +21,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
 
 import { _ } from './translations.js';
-import { ChatbotAPI, ChatHistoryFile, ChatbotSettings } from './chatbot.js';
+import { ChatbotAPI, ChatHistoryFile, ChatbotSettings, ChatImages } from './chatbot.js';
 import { chatRecord } from './chatHistory.js';
 import { voicePrompt } from './chatbotEndpoint.js';
 import {
@@ -4145,6 +4145,7 @@ class PrayaIndicator extends PanelMenu.Button {
                     remove: id => this._removePastChat(id),
                 },
                 voice: this._getChatVoice(),
+                images: new ChatImages(),
             });
         } catch (e) {
             logError(e, 'Praya: could not open the AI chat');

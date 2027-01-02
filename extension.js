@@ -24,6 +24,7 @@ import Mtk from 'gi://Mtk';
 import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import { CHAT_KEYS, opensOnPress } from './chatVoice.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { _ } from './translations.js';
@@ -61,7 +62,8 @@ const POSTURE_SERVICE_INTERFACE = 'com.github.blankon.Praya.Posture';
 const POSTURE_SERVICE_PATH = '/com/github/blankon/Praya/Posture';
 
 const LOCATE_POINTER_KEY = 'locate-pointer-key';
-const CHAT_KEY = 'Super_R';
+// Where the setting of the user cannot be read
+const CHAT_KEY = CHAT_KEYS[0];
 
 export default class PrayaExtension extends Extension {
     enable() {
@@ -542,6 +544,11 @@ export default class PrayaExtension extends Extension {
     _onChatbotConfigChanged() {
         if (this._indicator && this._indicator._chatbotSettings) {
             this._indicator._chatbotSettings.reload();
+        }
+        // Another key for the chat was chosen
+        if (this._chatKeyName && this._mutterSettings && this._getChatKey() !== this._chatKeyName) {
+            this._removeChatKey();
+            this._setupChatKey();
         }
         log('Praya: Chatbot config reloaded');
     }
@@ -1384,7 +1391,12 @@ export default class PrayaExtension extends Extension {
     // The right Super key, tapped alone, opens the AI chat; the left one opens
     // the menu. A key by itself cannot be grabbed, but Mutter knows one more
     // that acts when tapped alone: the key that shows where the pointer is.
+    _getChatKey() {
+        return this._indicator?._chatbotSettings?.chatKey ?? CHAT_KEY;
+    }
+
     _setupChatKey() {
+        let key = this._chatKeyName = this._getChatKey();
         // While the shell starts a key alone cannot be grabbed yet
         if (Main.layoutManager._startingUp) {
             Main.layoutManager.connectObject('startup-complete', () => {
@@ -1402,7 +1414,7 @@ export default class PrayaExtension extends Extension {
             // key to itself, until a moment after it is taken away
             if (!this._chatKeyRetried &&
                 this._mutterSettings.settings_schema.has_key(LOCATE_POINTER_KEY) &&
-                this._mutterSettings.get_string(LOCATE_POINTER_KEY) === CHAT_KEY) {
+                CHAT_KEYS.includes(this._mutterSettings.get_string(LOCATE_POINTER_KEY))) {
                 this._mutterSettings.reset(LOCATE_POINTER_KEY);
                 this._chatKeyRetried = true;
                 this._chatKeyRetryId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
@@ -1413,7 +1425,10 @@ export default class PrayaExtension extends Extension {
                 return;
             }
             this._chatKeyRetried = false;
-            let action = global.display.grab_accelerator(CHAT_KEY, Meta.KeyBindingFlags.NONE);
+            // Alt and Ctrl are held for shortcuts: those act when tapped alone
+            let action = opensOnPress(key)
+                ? global.display.grab_accelerator(key, Meta.KeyBindingFlags.NONE)
+                : Meta.KeyBindingAction.NONE;
             if (action !== Meta.KeyBindingAction.NONE) {
                 this._chatKeyAction = action;
                 Main.wm.allowKeybinding(
@@ -1446,7 +1461,7 @@ export default class PrayaExtension extends Extension {
                 this._indicator?.toggleChat();
             });
             this._originalLocateKey = this._mutterSettings.get_string(LOCATE_POINTER_KEY);
-            this._mutterSettings.set_string(LOCATE_POINTER_KEY, CHAT_KEY);
+            this._mutterSettings.set_string(LOCATE_POINTER_KEY, key);
         } catch (e) {
             log(`Praya: no key for the AI chat: ${e.message}`);
         }
@@ -1476,7 +1491,7 @@ export default class PrayaExtension extends Extension {
         if (this._originalLocateKey === undefined || !this._mutterSettings)
             return;
         // Ours was still there after a crash: back to what GNOME has
-        if (this._originalLocateKey === CHAT_KEY)
+        if (CHAT_KEYS.includes(this._originalLocateKey))
             this._mutterSettings.reset(LOCATE_POINTER_KEY);
         else
             this._mutterSettings.set_string(LOCATE_POINTER_KEY, this._originalLocateKey);

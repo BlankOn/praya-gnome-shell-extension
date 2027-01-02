@@ -12,6 +12,7 @@ import St from 'gi://St';
 import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import { notchClosed, notchOpened } from './openNotches.js';
 
 // The rest scrolls
 const MAX_MONITOR_SHARE = 0.6;
@@ -65,6 +66,8 @@ export class AgentMenu extends PopupMenu.PopupMenu {
             return false;
 
         this.isOpen = true;
+        // One at a time: the chat and the like close
+        notchOpened(this, () => this.close());
         this.relayout();
         this._boxPointer.setPosition(this.sourceActor, this._arrowAlignment);
         this._boxPointer.open(BoxPointer.PopupAnimation.FULL);
@@ -86,6 +89,7 @@ export class AgentMenu extends PopupMenu.PopupMenu {
             return false;
 
         this.isOpen = false;
+        notchClosed(this);
         this.emit('shown-changed', false);
         if (this.pinned) {
             this.pinned = false;
@@ -95,6 +99,7 @@ export class AgentMenu extends PopupMenu.PopupMenu {
     }
 
     destroy() {
+        notchClosed(this);
         this.close({ animate: false });
         Main.layoutManager.disconnectObject(this);
         super.destroy();

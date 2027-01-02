@@ -43,3 +43,28 @@ test('the newest bar is the last one', () => {
     assert.deepEqual(bars([0.1], 3), [0, 0, 0.1]);
     assert.deepEqual(bars([], 0), []);
 });
+
+test('the key that opens the chat', async () => {
+    const { CHAT_KEYS, chatKey, opensOnPress } = await import('./chatVoice.js');
+    assert.equal(chatKey({}), 'Super_R');
+    assert.equal(chatKey({ chatKey: 'Alt_R' }), 'Alt_R');
+    assert.equal(chatKey({ chatKey: 'Control_R' }), 'Control_R');
+    assert.equal(chatKey({ chatKey: 'F1' }), 'Super_R');
+    assert.equal(chatKey(undefined), 'Super_R');
+    assert.deepEqual(CHAT_KEYS.filter(opensOnPress), ['Super_R']);
+});
+
+test('the bars of the icon while a recording is made into text', async () => {
+    const { waveBars } = await import('./chatVoice.js');
+    const bars = waveBars(0);
+    assert.equal(bars.length, 9);
+    for (const ms of [0, 137, 550, 1099, 123456]) {
+        for (const tall of waveBars(ms))
+            assert.ok(tall > 0.05 && tall <= 1, `${tall}`);
+    }
+    // It moves, and comes round again
+    assert.notDeepEqual(waveBars(0), waveBars(300));
+    waveBars(1100).forEach((tall, i) => assert.ok(Math.abs(tall - bars[i]) < 1e-9));
+    // The middle one is the tallest it can be
+    assert.ok(Math.max(...[0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000].map(ms => waveBars(ms)[4])) > 0.9);
+});

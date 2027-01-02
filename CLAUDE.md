@@ -135,7 +135,9 @@ The chat with an AI provider, with tools. Enter in the menu's search opens it
 when nothing was found, and so does the right Super key, when it is pressed
 (`_setupChatKey()` in `extension.js`: `grab_accelerator()` of the key alone;
 where that fails Mutter's `locate-pointer-key`, which only tells a tap when the
-key is let go). A tap closes an open chat. That key also brings back a chat that was closed; the start button
+key is let go). A tap closes an open chat. The key can be the right Alt or
+Ctrl instead (`chatKey` in `chatbot.json`, "AI Key" in the preferences): as
+those are held for shortcuts, they only act when tapped alone. That key also brings back a chat that was closed; the start button
 and the left Super key always open the menu.
 
 - **`chatbotEndpoint.js`**: pure requests and replies of both protocols (OpenAI
@@ -181,6 +183,15 @@ and the left Super key always open the menu.
   right are the same there). `web_search` uses the provider's own search where
   it has one (`search()` in `chatbot.js`), otherwise praya-service.
 
+- **`chatImages.js`**: pure, tested: images and files. An image pasted into
+  the input (Ctrl+V, also copied image files) goes with the message: it is
+  kept as a file that only the user can read (`ChatImages` in `chatbot.js`,
+  `~/.local/state/praya/chat-images`), and read into the request when it is
+  sent. In an answer `![..](path)` alone on a line is shown as the image, and
+  `[..](path)` alone on a line as a button that opens the file. An image on
+  the internet is fetched only when the user clicks: its address could carry
+  what should stay on the computer.
+
 The model is chosen in the bar of the input (`chooseModel()`), which writes
 `chatbot.json`. A part of an answer can be selected and copied, with the popup
 or Ctrl+C.
@@ -205,6 +216,9 @@ uses it for its right-click and group menus. The shape and its timing are in
 it opens (`openingRadius()`), and `contentInsets()` keeps the content inside
 them. It relies on private parts of GNOME's `BoxPointer` (`_reposition`,
 `open`, `close`): check those for each GNOME version.
+
+Only one of these is open at a time: the chat and the list of agents tell
+**`openNotches.js`** (pure, tested) when they open, which closes the other.
 
 **`menuNotch.js`** does the same for the Praya menu. It is then only as tall
 as its content (`_fitPanelHeight()` in `indicator.js`, calculated in

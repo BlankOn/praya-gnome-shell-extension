@@ -520,6 +520,11 @@ class McpServersTest(unittest.TestCase):
         self.assertEqual(prefs.VOICE_LANGUAGES[0][0], '')
         self.assertIn('id', [code for code, _name in prefs.VOICE_LANGUAGES])
 
+    def test_the_key_of_the_chat(self):
+        self.assertEqual(prefs.DEFAULT_CHATBOT_CONFIG['chatKey'], 'Super_R')
+        self.assertEqual([code for code, _name in prefs.CHAT_KEYS],
+                         ['Super_R', 'Alt_R', 'Control_R'])
+
     def test_not_autonomous_by_default(self):
         self.assertIs(prefs.DEFAULT_CHATBOT_CONFIG['autonomous'], False)
 

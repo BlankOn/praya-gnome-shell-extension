@@ -18,6 +18,7 @@ import {
     FLARE, animateClose, animateOpen, contentOpacity, createProgress, drawNotch, panelOverlap,
 } from './notchShape.js';
 import { getPanelColor, getPanelEnds } from './splitPanel.js';
+import { notchClosed, notchOpened } from './openNotches.js';
 
 const RADIUS = 30;
 // Between the window and the panel, when it is no notch
@@ -39,7 +40,7 @@ export class ChatWindow {
      * @param {Function} o.isKeyboard - whether an actor is the on-screen keyboard
      * @param {Function} o.onEnd - when the user ends the conversation
      */
-    constructor({ button, session, settings, notchStyle, from, isKeyboard, onEnd, onNew, history, voice }) {
+    constructor({ button, session, settings, notchStyle, from, isKeyboard, onEnd, onNew, history, voice, images }) {
         this._button = button;
         this._isKeyboard = isKeyboard;
         this._notchStyle = notchStyle;
@@ -67,8 +68,17 @@ export class ChatWindow {
         this._viewOptions = {
             settings, width: this._to.width, height: this._to.height, onClose: onEnd, onNew, history,
             voice,
+            images,
             onKeyTap: () => this.close(),
         };
+        // One at a time: the list of agents closes, and a menu of the panel,
+        // which would also keep the keyboard from the chat
+        notchOpened(this, () => this.close());
+        try {
+            Main.panel.menuManager?.activeMenu?.close();
+        } catch (e) {
+            log(`Praya: could not close a menu for the chat: ${e.message}`);
+        }
         this._view = new ChatView({ session, ...this._viewOptions });
         this.actor.add_child(this._view);
         Main.layoutManager.addTopChrome(this.actor);
@@ -109,6 +119,7 @@ export class ChatWindow {
             return;
         }
         this.isOpen = false;
+        notchClosed(this);
         global.stage.disconnectObject(this);
         Main.layoutManager.disconnectObject(this);
         Main.overview.disconnectObject(this);

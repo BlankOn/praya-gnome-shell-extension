@@ -91,13 +91,19 @@ export class ChatSession {
         this.view?.onBusy(busy);
     }
 
-    /** @returns {Promise} that is done when the model has answered */
-    async send(text) {
+    /**
+     * @param {string} text
+     * @param {string[]} [images] - the paths of images that go with it
+     * @returns {Promise} that is done when the model has answered
+     */
+    async send(text, images = []) {
         if (this.busy)
             return;
         let signal = this._signal = new StopSignal();
-        this._add({ type: 'user', text });
-        this._history.push({ role: 'user', content: text });
+        this._add({ type: 'user', text, ...images.length ? { images: [...images] } : {} });
+        this._history.push({
+            role: 'user', content: text, ...images.length ? { images: [...images] } : {},
+        });
         this._setBusy(true);
         try {
             await this._run(signal);

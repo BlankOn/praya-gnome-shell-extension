@@ -376,3 +376,22 @@ test('StopSignal', () => {
     assert.equal(count, 1);
     assert.equal(signal.stopped, true);
 });
+
+test('images go with the message, as shown and as sent', async () => {
+    let asked = [];
+    let session = new ChatSession({
+        ask: async request => {
+            asked.push(JSON.parse(JSON.stringify(request.messages)));
+            return { content: 'ok' };
+        },
+        listTools: async () => ({ tools: [], errors: [] }),
+        callTool: async () => ({ content: '', isError: false }),
+        getSystem: () => '',
+    });
+    await session.send('look', ['/i/a.png']);
+    await session.send('again');
+    assert.deepEqual(session.items[0], { type: 'user', text: 'look', images: ['/i/a.png'] });
+    assert.deepEqual(asked[0], [{ role: 'user', content: 'look', images: ['/i/a.png'] }]);
+    assert.deepEqual(session.items[2], { type: 'user', text: 'again' });
+    assert.equal(asked[1].at(-1).images, undefined);
+});

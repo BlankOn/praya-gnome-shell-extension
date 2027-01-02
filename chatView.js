@@ -15,8 +15,11 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 import { Spinner } from 'resource:///org/gnome/shell/ui/animation.js';
 
+import {
+    MAX_IMAGES, clipboardImageType, fileName, fitImage, imageFiles, localPath,
+} from './chatImages.js';
 import { parseMarkdown, revealHidden } from './chatMarkdown.js';
-import { bars, holdWidth, isTap, pushLevel } from './chatVoice.js';
+import { bars, holdWidth, isTap, pushLevel, waveBars } from './chatVoice.js';
 import { enableTouchScroll, lockHorizontalScroll } from './touch-helper.js';
 import { _ } from './translations.js';
 
@@ -30,7 +33,17 @@ const HOLD_POLL_MS = 40;
 // Letting the key go is told a moment after it was seen
 const HOLD_RELEASED_MS = 500;
 const SUPER_MASK = Clutter.ModifierType.MOD4_MASK | Clutter.ModifierType.SUPER_MASK;
-const OTHER_MASK = Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.SHIFT_MASK |
+// Of the key of the chat: what tells that it is down, and its key symbols.
+// Left and right cannot be told apart while held.
+const HOLD_KEYS = {
+    Super_R: { mask: SUPER_MASK, symbols: [Clutter.KEY_Super_L, Clutter.KEY_Super_R] },
+    Alt_R: { mask: Clutter.ModifierType.MOD1_MASK, symbols: [Clutter.KEY_Alt_L, Clutter.KEY_Alt_R] },
+    Control_R: {
+        mask: Clutter.ModifierType.CONTROL_MASK,
+        symbols: [Clutter.KEY_Control_L, Clutter.KEY_Control_R],
+    },
+};
+const ALL_MASK = SUPER_MASK | Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.SHIFT_MASK |
     Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.BUTTON1_MASK |
     Clutter.ModifierType.BUTTON2_MASK | Clutter.ModifierType.BUTTON3_MASK;
 // What is shown of the output of a tool; the model gets more
@@ -239,7 +252,7 @@ class PrayaChatView extends St.BoxLayout {
      * @param {Function} o.onNew - to start another one
      * @param {object} o.history - of the past ones: {list(), open(id), remove(id)}
      */
-    _init({ session, settings, width, height, onClose, onNew, history, voice, onKeyTap }) {
+    _init({ session, settings, width, height, onClose, onNew, history, voice, images, onKeyTap }) {
         super._init({
             style_class: 'praya-chat',
             orientation: Clutter.Orientation.VERTICAL,
@@ -251,6 +264,10 @@ class PrayaChatView extends St.BoxLayout {
         this._session = session;
         this._history = history;
         this._voiceApi = voice ?? null;
+        this._images = images ?? null;
+        // The images that go with the next message: the paths of their files
+        this._attached = [...session.draftImages ?? []];
+        this._settings = settings;
         this._onKeyTap = onKeyTap;
         this._voice = null;
         this._lineWidth = 0;
@@ -322,6 +339,8 @@ class PrayaChatView extends St.BoxLayout {
     }
 
     _onDestroy() {
+        // Its row went with the rest
+        this._heard = null;
         if (this._holdId)
             GLib.source_remove(this._holdId);
         this._holdId = 0;
@@ -335,6 +354,7 @@ class PrayaChatView extends St.BoxLayout {
         this._hideCopyPopup();
         this._selected = null;
         this._session.draft = this._entry.get_text();
+        this._session.draftImages = this._attached;
         this._session.view = null;
         this._scrollView.vadjustment.disconnectObject(this);
         if (this._thinkingId)
@@ -346,7 +366,8 @@ class PrayaChatView extends St.BoxLayout {
     // Voice input: a line in place of the text, that moves with the voice
     // ------------------------------------------------------------------
     _canVoice() {
-        return !!this._voiceApi?.available && !this._session.busy && !this._historyView;
+        return !!this._voiceApi?.available && !this._session.busy && !this._historyView &&
+            !this._heard;
     }
 
     // @width: of the input, from 0 (no line) to 1
@@ -377,8 +398,7 @@ class PrayaChatView extends St.BoxLayout {
         const count = Math.max(1, Math.floor(total / step));
         const levels = bars(this._voice?.levels ?? [], count);
         const left = (width - count * step) / 2;
-        // Paler while what was said is made into text
-        cr.setSourceRGBA(0.21, 0.52, 0.89, this._voice?.state === 'sending' ? 0.4 : 1);
+        cr.setSourceRGBA(0.21, 0.52, 0.89, 1);
         for (let i = 0; i < count; i++) {
             const tall = Math.max(thin, levels[i] * height);
             // No gaps while it is flat: a line
@@ -436,26 +456,78 @@ class PrayaChatView extends St.BoxLayout {
         const voice = this._voice;
         if (voice?.state !== 'recording')
             return;
-        voice.state = 'sending';
-        this._line.queue_repaint();
-        const path = await this._voiceApi.stop(true);
-        // Given up meanwhile
-        if (this._voice !== voice) {
-            this._voiceApi.discard(path);
-            return;
-        }
-        const result = path
-            ? await this._voiceApi.transcribe(path)
-            : { text: null, error: _('Nothing was recorded') };
-        if (this._voice !== voice)
-            return;
+        // The input is as it was; what was said is a message already, shown
+        // as moving bars until its text is known
         this._endVoice();
+        const heard = this._heard = this._addHeard();
+        let result;
+        try {
+            const path = await this._voiceApi.stop(true);
+            result = path
+                ? await this._voiceApi.transcribe(path)
+                : { text: null, error: _('Nothing was recorded') };
+        } catch (e) {
+            result = { text: null, error: e.message };
+        }
+        // The chat may be closed by now: it is sent all the same
+        if (this._heard === heard) {
+            this._heard = null;
+            heard.destroy();
+        }
         if (result.error) {
             this._session.report(result.error);
         } else if (result.text) {
             this._atEnd = true;
             this._session.send(result.text).catch(logError);
         }
+    }
+
+    // The message of what was said, while its text is not known yet
+    _addHeard() {
+        const scale = getScale();
+        const icon = new St.DrawingArea({
+            width: 44 * scale, height: 22 * scale, accessible_name: _('Voice input'),
+        });
+        icon.connect('repaint', area => {
+            const cr = area.get_context();
+            const [width, height] = area.get_surface_size();
+            const tall = waveBars(GLib.get_monotonic_time() / 1000);
+            const step = width / tall.length;
+            cr.setSourceRGBA(1, 1, 1, 0.9);
+            cr.setLineWidth(Math.max(1, step * 0.45));
+            // Round ends
+            cr.setLineCap(1);
+            tall.forEach((bar, i) => {
+                const half = Math.max(0, bar * height - step * 0.45) / 2;
+                cr.moveTo((i + 0.5) * step, height / 2 - half);
+                cr.lineTo((i + 0.5) * step, height / 2 + half);
+            });
+            cr.stroke();
+            cr.$dispose();
+        });
+        let timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, () => {
+            icon.queue_repaint();
+            return GLib.SOURCE_CONTINUE;
+        });
+        icon.connect('destroy', () => {
+            if (timer)
+                GLib.source_remove(timer);
+            timer = 0;
+        });
+        const row = column({ style_class: 'praya-chat-row' });
+        row.add_child(new St.Bin({
+            style_class: 'praya-chat-user-row',
+            x_expand: true,
+            child: new St.Bin({
+                style_class: 'praya-chat-user',
+                x_expand: true,
+                x_align: Clutter.ActorAlign.END,
+                child: icon,
+            }),
+        }));
+        this._messages.add_child(row);
+        this._atEnd = true;
+        return row;
     }
 
     // Holding Super shows the line, short at first; once it is as wide as the
@@ -474,7 +546,8 @@ class PrayaChatView extends St.BoxLayout {
         if (!this.mapped && !this._holdStart)
             return;
         const [, , state] = global.get_pointer();
-        const down = (state & SUPER_MASK) !== 0 && (state & OTHER_MASK) === 0;
+        const { mask } = HOLD_KEYS[this._settings.chatKey] ?? HOLD_KEYS.Super_R;
+        const down = (state & mask) !== 0 && (state & ALL_MASK & ~mask) === 0;
         const now = GLib.get_monotonic_time() / 1000;
         if (!down) {
             if (this._holdStart) {
@@ -624,7 +697,8 @@ class PrayaChatView extends St.BoxLayout {
         if (event.type() !== Clutter.EventType.KEY_PRESS)
             return Clutter.EVENT_PROPAGATE;
         const symbol = event.get_key_symbol();
-        const isSuper = symbol === Clutter.KEY_Super_L || symbol === Clutter.KEY_Super_R;
+        const isSuper = (HOLD_KEYS[this._settings.chatKey] ?? HOLD_KEYS.Super_R)
+            .symbols.includes(symbol);
         // Typing while a part of a message is selected goes to the input
         if (this._selected && global.stage.key_focus === this._selected &&
             !(event.get_state() & (Clutter.ModifierType.CONTROL_MASK |
@@ -641,8 +715,11 @@ class PrayaChatView extends St.BoxLayout {
             }
         }
         // Super with another key is a shortcut, not the start of talking
-        if (!isSuper && this._holdStart)
+        if (!isSuper && this._holdStart) {
             this._holdBlocked = true;
+            if (!this._voice && this._lineWidth > 0)
+                this._hideLine();
+        }
         // While it listens, the input is not there: Enter sends what was said
         if (this._voice || this._lineWidth > 0) {
             if (symbol === Clutter.KEY_Escape || isSuper)
@@ -653,6 +730,10 @@ class PrayaChatView extends St.BoxLayout {
         }
         if (!(event.get_state() & Clutter.ModifierType.CONTROL_MASK))
             return Clutter.EVENT_PROPAGATE;
+        // An image on the clipboard goes with the message
+        if ((symbol === Clutter.KEY_v || symbol === Clutter.KEY_V) &&
+            this._entry.clutter_text.has_key_focus() && this._pasteImage())
+            return Clutter.EVENT_STOP;
         if (symbol !== Clutter.KEY_c && symbol !== Clutter.KEY_C)
             return Clutter.EVENT_PROPAGATE;
         const input = this._entry.clutter_text;
@@ -827,7 +908,11 @@ class PrayaChatView extends St.BoxLayout {
         const field = new St.Widget({ layout_manager: new Clutter.BinLayout(), x_expand: true });
         field.add_child(this._entry);
         field.add_child(this._line);
+        // The images that go with the message, above its text
+        this._attachRow = new St.BoxLayout({ style_class: 'praya-chat-attachments', visible: false });
+        box.add_child(this._attachRow);
         box.add_child(field);
+        this._updateAttachments();
 
         const bar = new St.BoxLayout({ style_class: 'praya-chat-bar', x_expand: true });
         bar.add_child(new St.Label({
@@ -913,11 +998,207 @@ class PrayaChatView extends St.BoxLayout {
 
     _send() {
         const text = this._entry.get_text().trim();
-        if (!text || this._session.busy)
+        const images = this._attached;
+        // Not before what was said: that comes first
+        if ((!text && images.length === 0) || this._session.busy || this._heard)
             return;
         this._entry.set_text('');
+        this._attached = [];
+        this._updateAttachments();
         this._atEnd = true;
-        this._session.send(text).catch(logError);
+        this._session.send(text, images).catch(logError);
+    }
+
+    // ------------------------------------------------------------------
+    // Images: pasted into the message, shown in answers; files handed over
+    // ------------------------------------------------------------------
+
+    // What Ctrl+V does when the clipboard has an image, or copied files that
+    // are images. Returns whether it took the paste.
+    _pasteImage() {
+        if (!this._images)
+            return false;
+        const clipboard = St.Clipboard.get_default();
+        const offered = clipboard.get_mimetypes(St.ClipboardType.CLIPBOARD) ?? [];
+        const type = clipboardImageType(offered);
+        if (type) {
+            clipboard.get_content(St.ClipboardType.CLIPBOARD, type, (_clipboard, bytes) => {
+                const data = bytes?.get_data?.() ?? bytes;
+                if (data?.length)
+                    this._attach(() => this._images.save(data, type));
+            });
+            return true;
+        }
+        if (!offered.includes('text/uri-list'))
+            return false;
+        clipboard.get_content(St.ClipboardType.CLIPBOARD, 'text/uri-list', (_clipboard, bytes) => {
+            const data = bytes?.get_data?.() ?? bytes;
+            const files = imageFiles(data ? new TextDecoder().decode(data) : '');
+            for (const file of files)
+                this._attach(() => this._images.copy(file));
+            // Other files: their names, as it was
+            if (files.length === 0) {
+                clipboard.get_text(St.ClipboardType.CLIPBOARD, (_c, text) => {
+                    if (!text || !this._entry.get_stage())
+                        return;
+                    const input = this._entry.clutter_text;
+                    input.delete_selection();
+                    input.insert_text(text, input.get_cursor_position());
+                });
+            }
+        });
+        return true;
+    }
+
+    _attach(keep) {
+        if (!this._entry.get_stage())
+            return;
+        if (this._attached.length >= MAX_IMAGES)
+            return;
+        try {
+            const path = keep();
+            if (!this._attached.includes(path))
+                this._attached.push(path);
+            this._updateAttachments();
+        } catch (e) {
+            this._session.report(e.message);
+        }
+    }
+
+    _thumbnail(path, size) {
+        return new St.Icon({
+            gicon: new Gio.FileIcon({ file: Gio.File.new_for_path(path) }),
+            icon_size: size,
+            style_class: 'praya-chat-thumbnail',
+        });
+    }
+
+    _updateAttachments() {
+        this._attachRow.destroy_all_children();
+        this._attachRow.visible = this._attached.length > 0;
+        for (const path of this._attached) {
+            const item = new St.Widget({ layout_manager: new Clutter.BinLayout() });
+            item.add_child(this._thumbnail(path, 56));
+            const remove = new St.Button({
+                style_class: 'praya-chat-attachment-remove',
+                child: new St.Icon({ icon_name: 'window-close-symbolic', icon_size: 12 }),
+                x_align: Clutter.ActorAlign.END,
+                y_align: Clutter.ActorAlign.START,
+                x_expand: true,
+                y_expand: true,
+                accessible_name: _('Remove'),
+            });
+            remove.connect('clicked', () => {
+                this._attached = this._attached.filter(other => other !== path);
+                this._updateAttachments();
+                this.focusInput();
+            });
+            item.add_child(remove);
+            this._attachRow.add_child(item);
+        }
+    }
+
+    // An image as big as it is, or as fits. A click opens it.
+    _picture(path) {
+        const size = this._images?.size(path);
+        if (!size)
+            return null;
+        const scale = getScale();
+        const fit = fitImage(size.width, size.height,
+            this._columnWidth - 2 * SIDE_MARGIN * scale, 420 * scale);
+        const file = Gio.File.new_for_path(path);
+        const button = new St.Button({
+            style_class: 'praya-chat-image',
+            x_align: Clutter.ActorAlign.START,
+            // Quoted, and what could end the quotes is written as %22 there
+            style: `background-image: url("${file.get_uri()}"); background-size: contain;`,
+            width: fit.width,
+            height: fit.height,
+            accessible_name: _('Image'),
+        });
+        button.connect('clicked', () => openLink(file.get_uri()));
+        return button;
+    }
+
+    _imageBlock({ target, label }) {
+        const path = localPath(target, GLib.get_home_dir());
+        if (path) {
+            return this._picture(path) ?? new MessageText({
+                text: `${label || fileName(path)} (${path})`, style_class: 'praya-chat-text',
+            });
+        }
+        // From the internet only when the user wants it: fetching it tells
+        // that server, and its address can carry what should stay here
+        let host = '';
+        try {
+            host = GLib.Uri.parse(target, GLib.UriFlags.NONE).get_host() ?? '';
+        } catch (e) {
+            // Shown without
+        }
+        const box = new St.Bin({ x_align: Clutter.ActorAlign.START });
+        const button = new St.Button({
+            style_class: 'praya-chat-file',
+            label: `${_('Show image')}${host ? ` · ${host}` : ''}`,
+            can_focus: true,
+        });
+        button.connect('clicked', () => {
+            if (!this._images)
+                return;
+            button.reactive = false;
+            button.label = _('Loading...');
+            this._images.download(target).then(file => {
+                if (!box.get_stage())
+                    return;
+                const picture = this._picture(file);
+                if (picture)
+                    box.child = picture;
+                else
+                    button.label = _('Not an image');
+            }).catch(e => {
+                if (box.get_stage())
+                    button.label = e.message;
+            });
+        });
+        box.child = button;
+        return box;
+    }
+
+    // A file to hand over: a click opens it
+    _fileBlock({ target, label }) {
+        const path = localPath(target, GLib.get_home_dir());
+        const file = path ? Gio.File.new_for_path(path) : null;
+        let info = null;
+        try {
+            info = file?.query_info('standard::icon,standard::type', Gio.FileQueryInfoFlags.NONE, null);
+        } catch (e) {
+            // It is not there
+        }
+        if (!info) {
+            return new MessageText({
+                text: `${label} (${path || target}: ${_('not found')})`, style_class: 'praya-chat-text',
+            });
+        }
+        const line = new St.BoxLayout({ style_class: 'praya-chat-file-line' });
+        line.add_child(new St.Icon({ gicon: info.get_icon(), icon_size: 32 }));
+        const names = column({ y_align: Clutter.ActorAlign.CENTER });
+        names.add_child(new St.Label({ text: fileName(path) || label, style_class: 'praya-chat-file-name' }));
+        const where = new St.Label({ text: path, style_class: 'praya-chat-file-path' });
+        where.clutter_text.ellipsize = Pango.EllipsizeMode.MIDDLE;
+        names.add_child(where);
+        line.add_child(names);
+        const button = new St.Button({
+            style_class: 'praya-chat-file',
+            child: line,
+            x_align: Clutter.ActorAlign.START,
+            can_focus: true,
+            accessible_name: fileName(path),
+        });
+        button.connect('clicked', () => {
+            openLink(file.get_uri());
+            // Out of the way of what opened
+            this._onKeyTap?.();
+        });
+        return button;
     }
 
     _updateBusy() {
@@ -977,12 +1258,24 @@ class PrayaChatView extends St.BoxLayout {
         this._updateBusy();
     }
 
-    _fillUser(row, { text }) {
+    _fillUser(row, { text, images = [] }) {
+        const content = column({});
+        if (images.length > 0) {
+            const pictures = new St.BoxLayout({ style_class: 'praya-chat-attachments' });
+            for (const path of images) {
+                const button = new St.Button({ child: this._thumbnail(path, 96) });
+                button.connect('clicked', () => openLink(Gio.File.new_for_path(path).get_uri()));
+                pictures.add_child(button);
+            }
+            content.add_child(pictures);
+        }
+        if (text || images.length === 0)
+            content.add_child(new MessageText({ text, style_class: 'praya-chat-text' }));
         const bubble = new St.Bin({
             style_class: 'praya-chat-user',
             x_expand: true,
             x_align: Clutter.ActorAlign.END,
-            child: new MessageText({ text, style_class: 'praya-chat-text' }),
+            child: content,
         });
         const indent = new St.Bin({
             style_class: 'praya-chat-user-row', x_expand: true, child: bubble,
@@ -992,11 +1285,17 @@ class PrayaChatView extends St.BoxLayout {
 
     _fillAssistant(row, { text }) {
         for (const block of parseMarkdown(text)) {
-            row.add_child(block.type === 'code'
-                ? new MessageText({ text: block.text, style_class: 'praya-chat-code' })
-                : new MessageText({
-                    markup: block.markup, links: block.links, style_class: 'praya-chat-text',
-                }));
+            if (block.type === 'image') {
+                row.add_child(this._imageBlock(block));
+            } else if (block.type === 'file') {
+                row.add_child(this._fileBlock(block));
+            } else {
+                row.add_child(block.type === 'code'
+                    ? new MessageText({ text: block.text, style_class: 'praya-chat-code' })
+                    : new MessageText({
+                        markup: block.markup, links: block.links, style_class: 'praya-chat-text',
+                    }));
+            }
         }
         const copy = new St.Button({
             style_class: 'praya-chat-copy',

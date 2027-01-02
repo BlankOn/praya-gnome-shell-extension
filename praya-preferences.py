@@ -214,7 +214,13 @@ DEFAULT_CHATBOT_CONFIG = {
     'autonomous': False,
     # The language spoken to the voice input, '' to have it guessed.
     'voiceLanguage': '',
+    # The key that opens the chat.
+    'chatKey': 'Super_R',
 }
+
+# The keys that open the AI chat: as in chatbot.json (the names of GNOME), and
+# as shown. The first is the default.
+CHAT_KEYS = (('Super_R', 'Right Super'), ('Alt_R', 'Right Alt'), ('Control_R', 'Right Ctrl'))
 
 # The languages of the voice input: as in chatbot.json, and as shown
 VOICE_LANGUAGES = (('', 'Automatic'), ('id', 'Bahasa Indonesia'), ('en', 'English'))
@@ -1069,6 +1075,16 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         autonomous_row.connect('notify::active', self._on_ai_autonomous_changed)
         tools_group.add(autonomous_row)
 
+        key_titles = {'Right Super': _('Right Super'), 'Right Alt': _('Right Alt'),
+                      'Right Ctrl': _('Right Ctrl')}
+        key_row = Adw.ComboRow(title=_('AI Key'))
+        key_row.set_model(Gtk.StringList.new([key_titles[name] for _code, name in CHAT_KEYS]))
+        key_codes = [code for code, _name in CHAT_KEYS]
+        key_now = self._chatbot.get('chatKey')
+        key_row.set_selected(key_codes.index(key_now) if key_now in key_codes else 0)
+        key_row.connect('notify::selected', self._on_ai_key_changed)
+        tools_group.add(key_row)
+
         voice_row = Adw.ComboRow(title=_('Voice Language'))
         voice_row.set_model(Gtk.StringList.new(
             [_(name) if not code else name for code, name in VOICE_LANGUAGES]))
@@ -1363,6 +1379,10 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
             return
         api_keys = self._chatbot.setdefault('apiKeys', {})
         api_keys[self._current_provider_key()] = row.get_text()
+        self._save_chatbot()
+
+    def _on_ai_key_changed(self, row, _pspec):
+        self._chatbot['chatKey'] = CHAT_KEYS[row.get_selected()][0]
         self._save_chatbot()
 
     def _on_ai_voice_language_changed(self, row, _pspec):

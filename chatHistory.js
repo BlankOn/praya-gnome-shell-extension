@@ -7,6 +7,8 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
+import { cleanImages } from './chatImages.js';
+
 export const MAX_CHATS = 50;
 const MAX_TITLE = 80;
 // Of one tool, as shown. What the model got of it is kept whole.
@@ -14,8 +16,10 @@ const MAX_OUTPUT = 4000;
 
 /** What a conversation is called in the list: how it began. */
 export function chatTitle(items) {
-    const first = items.find(item => item.type === 'user')?.text ?? '';
-    const line = first.replace(/\s+/g, ' ').trim();
+    const first = items.find(item => item.type === 'user');
+    // A message may be an image alone
+    const line = (first?.text ?? '').replace(/\s+/g, ' ').trim() ||
+        (first?.images?.length ? 'Image' : '');
     return [...line].length > MAX_TITLE ? `${[...line].slice(0, MAX_TITLE - 1).join('')}…` : line;
 }
 
@@ -53,8 +57,10 @@ export function chatRecord(id, items, history, updated) {
         items: items.map(item => {
             // Not the function that answers it, nor whether it is folded open
             const { type, text, tool, arguments: args, status, output } = item;
-            if (type !== 'tool')
-                return { type, text };
+            if (type !== 'tool') {
+                const images = cleanImages(item.images);
+                return { type, text, ...images.length ? { images } : {} };
+            }
             return {
                 type,
                 tool: { name: tool.name, source: tool.source, server: tool.server, title: tool.title },
