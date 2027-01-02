@@ -13,6 +13,8 @@ praya-gnome-shell-extension (0.1.60-1) sinambung; urgency=medium
     as running, not as done.
   * Search: a typed website address is offered first, to open in the browser.
   * AI chat: images of servers that refuse a client without a name are shown.
+  * Require praya-service 1.6.0, which has the new tools. The generic
+    package recommends it, and refuses an older one.
   * Preferences: the AI page connects Claude Code and Claude Chat to the
     panel by itself, and opens the guide for other agents.
 
