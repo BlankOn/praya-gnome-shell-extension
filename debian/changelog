@@ -5,6 +5,7 @@ praya-gnome-shell-extension (0.1.62-1) sinambung; urgency=medium
     there.
   * Taskbar: the windows of the workspace that was left no longer show for
     a moment when a switch of workspaces ends.
+  * About Praya: credits for the work of others that was taken in.
 
  -- BlankOn Linux <blankon-dev@googlegroups.com>  Sat, 02 Jan 2027 21:27:04 +0700
 

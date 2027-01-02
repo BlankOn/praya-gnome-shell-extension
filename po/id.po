@@ -644,6 +644,9 @@ msgstr "Lisensi"
 msgid "Contributors"
 msgstr "Kontributor"
 
+msgid "Credits"
+msgstr "Kredit"
+
 #: praya-preferences.py:1139
 msgid "API Key (optional)"
 msgstr "Kunci API (opsional)"

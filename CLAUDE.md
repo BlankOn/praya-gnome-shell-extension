@@ -334,3 +334,6 @@ frames: only the first starts the wait.
 **`praya-preferences.py`** lists its pages at the side, as the settings of
 GNOME do (`_build_layout()`, an `Adw.NavigationSplitView`); `add()` puts a
 page in the list.
+
+"About Praya" also credits the work of others that Praya or praya-service has
+taken in (`CREDITS`): add to it whenever code of another project comes in.
