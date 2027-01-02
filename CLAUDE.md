@@ -132,9 +132,10 @@ symbolic icons by their fill, which turns outlines drawn with a stroke solid.
 ## AI chat
 
 The chat with an AI provider, with tools. Enter in the menu's search opens it
-when nothing was found, and so does the right Super key (`_setupChatKey()` in
-`extension.js`: Mutter's `locate-pointer-key`, as a key alone cannot be
-grabbed). That key also brings back a chat that was closed; the start button
+when nothing was found, and so does the right Super key, when it is pressed
+(`_setupChatKey()` in `extension.js`: `grab_accelerator()` of the key alone;
+where that fails Mutter's `locate-pointer-key`, which only tells a tap when the
+key is let go). A tap closes an open chat. That key also brings back a chat that was closed; the start button
 and the left Super key always open the menu.
 
 - **`chatbotEndpoint.js`**: pure requests and replies of both protocols (OpenAI
@@ -151,7 +152,8 @@ and the left Super key always open the menu.
   `~/.local/state/praya/chats.json`, which only the user can read. A chat is
   kept whenever it has answered; `ChatHistoryFile` in `chatbot.js` writes it.
 - **`chatTools.js`**: the D-Bus client of the tools. They run in
-  **praya-service** (its service `tools`: terminal, GNOME desktop, MCP servers
+  **praya-service** (its service `tools`: internet search, terminal, GNOME desktop, the calendars of GNOME (with a Google Meet link
+  for a new event in a calendar of a Google account), MCP servers
   from `~/.config/praya/mcp.json`), never in the shell. Which are on is in
   `chatbot.json` (`tools`), all off by default.
 - **`chatWindow.js`**: the window: with `nextGenPreview` a big notch in the
@@ -159,6 +161,29 @@ and the left Super key always open the menu.
   otherwise a card. **`chatView.js`**: what is in it.
   **`chatMarkdown.js`**: Markdown to Pango markup, pure, tested: the markup must
   always be valid, as Pango shows nothing otherwise.
+
+- **`chatLocalTools.js`**: pure, tested: the tool that the shell runs itself,
+  the search of the menu (`gnome_search_files`, through `searchProviders.js`),
+  and which tools open a window: the chat closes once the AI has answered after
+  one of those, or after a window showed up while a tool ran. After a
+  tool that adds, changes or removes an event the calendar app is shown, on
+  the day of the event.
+- **`chatVoice.js`**: pure, tested: the timing of the voice input. praya-service
+  records (`RecordStart`, `RecordStop`, the signal `RecordLevel`), the shell
+  sends the file to OpenAI for the text (`transcribe()` in `chatbot.js`, which
+  needs the key of OpenAI whatever provider the chat uses) and sends that as
+  the message, without a look at it first. The language is guessed unless
+  `voiceLanguage` in `chatbot.json` names it; text in letters foreign to the
+  desktop's language is asked again in that language. The mic button starts it, and so
+  does holding the key of the chat for 750 ms, from the press that opens it
+  or on an open chat (`_pollHold()` in `chatView.js`:
+  the state of the modifiers is all that can be seen of a held key, so left and
+  right are the same there). `web_search` uses the provider's own search where
+  it has one (`search()` in `chatbot.js`), otherwise praya-service.
+
+The model is chosen in the bar of the input (`chooseModel()`), which writes
+`chatbot.json`. A part of an answer can be selected and copied, with the popup
+or Ctrl+C.
 
 What a tool is going to do is shown in full and as plain text
 (`revealHidden()`), never as markup. Answer buttons do nothing in their first

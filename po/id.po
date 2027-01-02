@@ -879,6 +879,27 @@ msgstr "Otonom"
 msgid "AI"
 msgstr "AI"
 
+msgid "Internet Search"
+msgstr "Pencarian Internet"
+
+msgid "Web search"
+msgstr "Pencarian web"
+
+msgid "Read page"
+msgstr "Baca halaman"
+
+msgid "Voice input"
+msgstr "Masukan suara"
+
+msgid "Nothing was recorded"
+msgstr "Tidak ada yang terekam"
+
+msgid "Voice Language"
+msgstr "Bahasa Suara"
+
+msgid "Automatic"
+msgstr "Otomatis"
+
 #~ msgid "Icon size"
 #~ msgstr "Ukuran ikon"
 

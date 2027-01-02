@@ -208,15 +208,23 @@ DEFAULT_CHATBOT_CONFIG = {
     # Base URL and model of each custom provider, keyed by provider.
     'customEndpoints': {},
     # What the AI may use on this computer: nothing, unless turned on.
-    'tools': {'terminal': False, 'gnome': False, 'mcp': False},
+    'tools': {'web': False, 'terminal': False, 'gnome': False, 'calendar': False,
+              'mcp': False},
     # Whether those run without asking the user each time.
     'autonomous': False,
+    # The language spoken to the voice input, '' to have it guessed.
+    'voiceLanguage': '',
 }
+
+# The languages of the voice input: as in chatbot.json, and as shown
+VOICE_LANGUAGES = (('', 'Automatic'), ('id', 'Bahasa Indonesia'), ('en', 'English'))
 
 # The tools of the AI chat: key in chatbot.json, and the title of its switch
 AI_TOOLS = (
+    ('web', 'Internet Search'),
     ('terminal', 'Terminal'),
     ('gnome', 'GNOME Desktop'),
+    ('calendar', 'Calendar'),
 )
 
 
@@ -1035,7 +1043,8 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         tools_group = Adw.PreferencesGroup(title=_('Tools for the AI'))
         tools = self._chatbot.get('tools')
         tools = tools if isinstance(tools, dict) else {}
-        titles = {'Terminal': _('Terminal'), 'GNOME Desktop': _('GNOME Desktop')}
+        titles = {'Internet Search': _('Internet Search'), 'Terminal': _('Terminal'),
+                  'GNOME Desktop': _('GNOME Desktop'), 'Calendar': _('Calendar')}
         for key, title in AI_TOOLS:
             row = Adw.SwitchRow(title=titles[title])
             row.set_active(tools.get(key) is True)
@@ -1059,6 +1068,15 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         autonomous_row.set_active(self._chatbot.get('autonomous') is True)
         autonomous_row.connect('notify::active', self._on_ai_autonomous_changed)
         tools_group.add(autonomous_row)
+
+        voice_row = Adw.ComboRow(title=_('Voice Language'))
+        voice_row.set_model(Gtk.StringList.new(
+            [_(name) if not code else name for code, name in VOICE_LANGUAGES]))
+        codes = [code for code, _name in VOICE_LANGUAGES]
+        current = self._chatbot.get('voiceLanguage')
+        voice_row.set_selected(codes.index(current) if current in codes else 0)
+        voice_row.connect('notify::selected', self._on_ai_voice_language_changed)
+        tools_group.add(voice_row)
 
         ai_page.add(tools_group)
 
@@ -1345,6 +1363,10 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
             return
         api_keys = self._chatbot.setdefault('apiKeys', {})
         api_keys[self._current_provider_key()] = row.get_text()
+        self._save_chatbot()
+
+    def _on_ai_voice_language_changed(self, row, _pspec):
+        self._chatbot['voiceLanguage'] = VOICE_LANGUAGES[row.get_selected()][0]
         self._save_chatbot()
 
     def _on_ai_autonomous_changed(self, row, _pspec):

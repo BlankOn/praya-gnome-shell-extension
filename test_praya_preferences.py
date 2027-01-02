@@ -515,12 +515,18 @@ class McpServersTest(unittest.TestCase):
             self.assertEqual(prefs._load_mcp_servers(path),
                              {'mcpServers': {'a': {'command': 'x'}}, 'other': 1})
 
+    def test_voice_language_is_guessed_by_default(self):
+        self.assertEqual(prefs.DEFAULT_CHATBOT_CONFIG['voiceLanguage'], '')
+        self.assertEqual(prefs.VOICE_LANGUAGES[0][0], '')
+        self.assertIn('id', [code for code, _name in prefs.VOICE_LANGUAGES])
+
     def test_not_autonomous_by_default(self):
         self.assertIs(prefs.DEFAULT_CHATBOT_CONFIG['autonomous'], False)
 
     def test_tools_are_off_by_default(self):
         self.assertEqual(prefs.DEFAULT_CHATBOT_CONFIG['tools'],
-                         {'terminal': False, 'gnome': False, 'mcp': False})
+                         {'web': False, 'terminal': False, 'gnome': False, 'calendar': False,
+                          'mcp': False})
 
 
 if __name__ == '__main__':

@@ -8,6 +8,7 @@ import GObject from 'gi://GObject';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import Gio from 'gi://Gio';
+import Meta from 'gi://Meta';
 import GioUnix from 'gi://GioUnix';
 import Shell from 'gi://Shell';
 import Clutter from 'gi://Clutter';
@@ -22,8 +23,14 @@ import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.j
 import { _ } from './translations.js';
 import { ChatbotAPI, ChatHistoryFile, ChatbotSettings } from './chatbot.js';
 import { chatRecord } from './chatHistory.js';
+import { voicePrompt } from './chatbotEndpoint.js';
+import {
+    SEARCH_TOOL, calendarDay, changesCalendar, formatSearch, opensWindow, searchTerms,
+} from './chatLocalTools.js';
 import { ChatSession } from './chatSession.js';
-import { callTool, getSystemPrompt, listTools } from './chatTools.js';
+import {
+    callTool, discardRecording, getSystemPrompt, listTools, startRecording, stopRecording,
+} from './chatTools.js';
 import { ChatWindow } from './chatWindow.js';
 import { connectClickHandler, enableTouchScroll, lockHorizontalScroll } from './touch-helper.js';
 import { DragReorder } from './dragReorder.js';
@@ -3891,13 +3898,18 @@ class PrayaIndicator extends PanelMenu.Button {
         if (!this._chatSession) {
             let api = new ChatbotAPI(this._chatbotSettings);
             this._chatId = saved?.id ?? GLib.uuid_string_random();
+            this._chatOpenedWindow = false;
+            this._chatCalendarDay = null;
+            this._chatToolEnded = 0;
+            global.display.connectObject('window-created',
+                (_display, window) => this._onChatWindowCreated(window), this._chatWindowsKey ??= {});
             this._chatSession = new ChatSession({
                 ask: (request, signal) => api.ask(request, signal),
-                listTools: () => listTools(this._chatbotSettings.toolSources),
-                callTool,
-                getSystem: getSystemPrompt,
+                listTools: () => this._listChatTools(),
+                callTool: (id, name, args, signal) => this._callChatTool(api, id, name, args, signal),
+                getSystem: () => getSystemPrompt(this._chatbotSettings.toolSourcesOff),
                 onWaiting: () => this._onChatWaiting(),
-                onIdle: () => this._saveChat(),
+                onIdle: () => this._onChatIdle(),
                 isAutonomous: () => this._chatbotSettings.autonomous,
                 // A copy: the list of past ones stays as it is in the file
                 saved: saved && JSON.parse(JSON.stringify(
@@ -3905,6 +3917,130 @@ class PrayaIndicator extends PanelMenu.Button {
             });
         }
         return this._chatSession;
+    }
+
+    // What the voice input needs: praya-service records, the provider makes
+    // text of it
+    _getChatVoice() {
+        let settings = this._chatbotSettings;
+        return {
+            get available() {
+                return !!settings.voiceKey;
+            },
+            start: onLevel => startRecording(onLevel),
+            stop: keep => stopRecording(keep),
+            discard: path => discardRecording(path),
+            transcribe: async path => {
+                try {
+                    settings.reload();
+                    return await new ChatbotAPI(settings).transcribe(
+                        path, voicePrompt(this._chatSession?.items));
+                } finally {
+                    discardRecording(path);
+                }
+            },
+        };
+    }
+
+    // The tools of praya-service, and the search of the menu, which only the
+    // shell has
+    async _listChatTools() {
+        let sources = this._chatbotSettings.toolSources;
+        let found = await listTools(sources);
+        if (sources.includes('gnome')) {
+            found.tools = [SEARCH_TOOL,
+                ...found.tools.filter(tool => tool.name !== SEARCH_TOOL.name)];
+        }
+        return found;
+    }
+
+    async _callChatTool(api, id, name, args, signal) {
+        if (name === SEARCH_TOOL.name)
+            return this._searchForChat(args, signal);
+        // The provider's own search where it has one: it finds more than reading
+        // the result pages of search engines, which praya-service does otherwise
+        if (name === 'web_search' && api.searches && typeof args?.query === 'string') {
+            let found = await api.search(args.query, signal);
+            if (found.content)
+                return { content: found.content, isError: false };
+            if (signal.stopped)
+                return { content: found.error ?? '', isError: true };
+        }
+        this._chatToolsRunning = (this._chatToolsRunning ?? 0) + 1;
+        try {
+            let result = await callTool(id, name, args, signal);
+            if (opensWindow(name) && !result.isError)
+                this._chatOpenedWindow = true;
+            // The calendar app shows what was done, once the AI has answered
+            if (changesCalendar(name) && !result.isError)
+                this._chatCalendarDay = calendarDay(args) || this._chatCalendarDay || '';
+            return result;
+        } finally {
+            this._chatToolsRunning--;
+            this._chatToolEnded = GLib.get_monotonic_time();
+        }
+    }
+
+    // What the search of the menu finds: files, settings...
+    async _searchForChat(args, signal) {
+        let terms = searchTerms(args?.query);
+        if (terms.length === 0)
+            return { content: 'Something to search for is needed.', isError: true };
+        let cancellable = new Gio.Cancellable();
+        let forget = signal.onStop(() => cancellable.cancel());
+        let sections = [];
+        try {
+            let providers = this._getSearchProviders();
+            await providers.query(terms, cancellable, section => sections.push(section));
+            if (!providers.available)
+                return { content: 'The search of the desktop is not available.', isError: true };
+            return { content: formatSearch(sections), isError: false };
+        } catch (e) {
+            return { content: e.message, isError: true };
+        } finally {
+            forget();
+        }
+    }
+
+    // A window that a tool opened would be behind the chat: the chat makes
+    // room for it once the AI has answered. A command in the terminal may
+    // open one too, and an app may take a moment to show up.
+    _onChatWindowCreated(window) {
+        if (window.get_window_type() !== Meta.WindowType.NORMAL || !this._chatWindow?.isOpen)
+            return;
+        if (this._chatSession?.busy) {
+            if (this._chatToolsRunning > 0 || this._chatToolEnded)
+                this._chatOpenedWindow = true;
+        } else if (GLib.get_monotonic_time() - (this._chatToolEnded ?? -Infinity) < 5 * 1000 * 1000) {
+            this._chatWindow.close();
+        }
+    }
+
+    _onChatIdle() {
+        this._saveChat();
+        if (this._chatCalendarDay !== null && this._chatCalendarDay !== undefined) {
+            this._showCalendarApp(this._chatCalendarDay);
+            this._chatOpenedWindow = true;
+        }
+        this._chatCalendarDay = null;
+        if (this._chatOpenedWindow)
+            this._chatWindow?.close();
+        this._chatOpenedWindow = false;
+    }
+
+    // @day: as 2027-01-31, to show that day; '' for where the app is
+    _showCalendarApp(day) {
+        try {
+            let context = global.create_app_launch_context(0, -1);
+            if (day && GLib.find_program_in_path('gnome-calendar')) {
+                Gio.AppInfo.create_from_commandline(`gnome-calendar --date ${day}`, null,
+                    Gio.AppInfoCreateFlags.NONE).launch([], context);
+            } else {
+                Shell.AppSystem.get_default().lookup_app('org.gnome.Calendar.desktop')?.activate();
+            }
+        } catch (e) {
+            log(`Praya: the calendar app could not be shown: ${e.message}`);
+        }
     }
 
     _getChatHistory() {
@@ -3934,6 +4070,8 @@ class PrayaIndicator extends PanelMenu.Button {
         this._chatSession?.destroy();
         this._chatSession = null;
         this._chatSource?.destroy();
+        if (this._chatWindowsKey)
+            global.display.disconnectObject(this._chatWindowsKey);
     }
 
     // Another conversation in the window: a new one, or a past one
@@ -4006,6 +4144,7 @@ class PrayaIndicator extends PanelMenu.Button {
                     open: id => this._switchChat(this._getChatHistory().get(id)),
                     remove: id => this._removePastChat(id),
                 },
+                voice: this._getChatVoice(),
             });
         } catch (e) {
             logError(e, 'Praya: could not open the AI chat');
@@ -4017,8 +4156,28 @@ class PrayaIndicator extends PanelMenu.Button {
     }
 
     /** Open or close the chat, also when there is none yet. */
+    /**
+     * The key of the chat went down. That opens the chat at once; holding it
+     * on starts the voice input. On an open chat a tap closes it, which is
+     * known when the key is let go.
+     */
+    chatKeyPressed() {
+        if (!this._chatWindow?.isOpen) {
+            this._chatbotSettings.reload();
+            if (!this._isAIEnabled() || !this._chatbotSettings.isConfigured())
+                return;
+            this._openChat();
+            this._chatWindow?.keyPressed(false);
+        } else {
+            this._chatWindow.keyPressed(true);
+        }
+    }
+
     toggleChat() {
         if (this._chatWindow?.isOpen) {
+            // The key was let go after holding it to talk
+            if (this._chatWindow.wasKeyHeld())
+                return;
             this._chatWindow.close();
             return;
         }

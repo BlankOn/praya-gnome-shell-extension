@@ -28,7 +28,7 @@ EXT="$DEST/usr/share/gnome-shell/extensions/$UUID"
 install -d "$EXT"
 
 # Variant-agnostic sources.
-for f in extension.js indicator.js constants.js chatbot.js chatbotEndpoint.js chatHistory.js chatMarkdown.js chatSession.js chatTools.js chatView.js chatWindow.js chatWindowLayout.js taskbar.js taskbarSlide.js \
+for f in extension.js indicator.js constants.js chatbot.js chatbotEndpoint.js chatHistory.js chatLocalTools.js chatMarkdown.js chatSession.js chatTools.js chatView.js chatVoice.js chatWindow.js chatWindowLayout.js taskbar.js taskbarSlide.js \
 	translations.js touch-helper.js startButton.js searchProviders.js \
 	searchResults.js searchEngine.js powerIndicator.js panelHeight.js notch.js notchMonitor.js splitPanel.js overviewLayout.js overviewPanel.js workspaceGlance.js workspaceGlanceLayout.js dragReorder.js favouriteOrder.js monitorRows.js monitorWorkspaces.js monitorWorkspaceViews.js rivals.js leftoverUnit.js sessionRepair.js agentList.js agentService.js agentPill.js agentPillLayout.js agentExpansion.js agentMenu.js agentExpansionLayout.js notchShape.js barMenu.js menuNotch.js menuLayout.js marquee.js contributors.py stylesheet.css; do
 	install -m 644 "$f" "$EXT/"
@@ -49,7 +49,7 @@ install -m 644 appindicator/interfaces-xml/*.xml "$EXT/appindicator/interfaces-x
 
 # Assets and translations.
 install -d "$EXT/assets"
-install -m 644 assets/logo-white.png assets/agent-*-symbolic.svg "$EXT/assets/"
+install -m 644 assets/logo-white.png assets/agent-*-symbolic.svg assets/chat-*-symbolic.svg "$EXT/assets/"
 
 # What makes Claude Code and Claude Chat show up in the panel (agents/README.md).
 install -d "$EXT/agents/.claude-plugin" "$EXT/agents/claude-code/.claude-plugin" \

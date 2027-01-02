@@ -417,3 +417,190 @@ export function parseResponse(protocol, status, text, model = '') {
         return {content: null, error: 'Empty response from server'};
     return {content, error: null};
 }
+
+// ----------------------------------------------------------------------
+// Searching the internet with the provider itself
+// ----------------------------------------------------------------------
+
+// The model of OpenAI that searches before it answers
+export const OPENAI_SEARCH_MODEL = 'gpt-5-search-api';
+// The tool of Anthropic that searches on its servers
+export const ANTHROPIC_SEARCH_TOOL = 'web_search_20250305';
+const SEARCH_MAX_TOKENS = 2048;
+const SEARCH_MAX_USES = 3;
+const SEARCH_PROMPT = 'Search the internet for the following, and report briefly what you ' +
+    'found, with the facts, numbers and dates that matter:\n\n';
+
+/**
+ * @param {string} provider - provider key
+ * @returns {boolean} whether it can search the internet by itself. Only the
+ *   two whose own API is known: a compatible one may not have it.
+ */
+export function providerSearches(provider) {
+    return provider === 'openai' || provider === 'anthropic';
+}
+
+/**
+ * @param {string} protocol
+ * @param {string} model - of the chat, used by Anthropic
+ * @param {string} apiKey
+ * @param {string} query
+ * @returns {{headers: string[][], body: string}}
+ */
+export function buildSearchRequest(protocol, model, apiKey, query) {
+    const messages = [{role: 'user', content: SEARCH_PROMPT + query}];
+    if (protocol === PROTOCOL_ANTHROPIC) {
+        return {
+            headers: [['anthropic-version', ANTHROPIC_VERSION], ...apiKey ? [['x-api-key', apiKey]] : []],
+            body: JSON.stringify({
+                model,
+                max_tokens: SEARCH_MAX_TOKENS,
+                messages,
+                tools: [{type: ANTHROPIC_SEARCH_TOOL, name: 'web_search', max_uses: SEARCH_MAX_USES}],
+            }),
+        };
+    }
+    return {
+        headers: apiKey ? [['Authorization', `Bearer ${apiKey}`]] : [],
+        body: JSON.stringify({model: OPENAI_SEARCH_MODEL, web_search_options: {}, messages}),
+    };
+}
+
+function withSources(text, sources) {
+    const seen = new Set();
+    const lines = [];
+    for (const {url, title} of sources) {
+        if (typeof url !== 'string' || !/^https?:\/\//.test(url) || seen.has(url))
+            continue;
+        seen.add(url);
+        lines.push(typeof title === 'string' && title.trim() ? `- ${title.trim()}: ${url}` : `- ${url}`);
+    }
+    return lines.length ? `${text}\n\nSources:\n${lines.join('\n')}` : text;
+}
+
+/**
+ * @param {string} protocol
+ * @param {number} status - HTTP status
+ * @param {string} text - the body of the reply
+ * @returns {{content: ?string, error: ?string}} what was found, with its sources
+ */
+export function parseSearchResponse(protocol, status, text) {
+    let data;
+    try {
+        data = JSON.parse(text);
+    } catch (e) {
+        return {content: null, error: `HTTP ${status}`};
+    }
+    if (status !== 200 || data?.error) {
+        const message = data?.error?.message ?? data?.error;
+        return {content: null, error: typeof message === 'string' ? message : `HTTP ${status}`};
+    }
+    let answer = '', sources = [];
+    if (protocol === PROTOCOL_ANTHROPIC) {
+        for (const block of Array.isArray(data?.content) ? data.content : []) {
+            if (block?.type === 'text' && typeof block.text === 'string')
+                answer += block.text;
+            else if (block?.type === 'web_search_tool_result' && Array.isArray(block.content))
+                sources.push(...block.content.filter(result => result?.type === 'web_search_result'));
+        }
+    } else {
+        const message = data?.choices?.[0]?.message;
+        answer = typeof message?.content === 'string' ? message.content : '';
+        for (const note of Array.isArray(message?.annotations) ? message.annotations : []) {
+            if (note?.url_citation)
+                sources.push(note.url_citation);
+        }
+    }
+    answer = answer.trim();
+    if (!answer)
+        return {content: null, error: 'The search gave nothing'};
+    return {content: withSources(answer, sources), error: null};
+}
+
+// ----------------------------------------------------------------------
+// Voice input: what was said, as text
+// ----------------------------------------------------------------------
+export const TRANSCRIBE_ENDPOINT = 'https://api.openai.com/v1/audio/transcriptions';
+export const TRANSCRIBE_MODEL = 'whisper-1';
+// The provider whose key it needs, whichever is used for the chat
+export const TRANSCRIBE_PROVIDER = 'openai';
+
+/**
+ * @param {number} status - HTTP status
+ * @param {string} text - the body of the reply
+ * @returns {{text: ?string, error: ?string}} text is '' when nothing was said
+ */
+export function parseTranscription(status, text) {
+    let data;
+    try {
+        data = JSON.parse(text);
+    } catch (e) {
+        return {text: null, error: `HTTP ${status}`};
+    }
+    if (status !== 200 || data?.error) {
+        const message = data?.error?.message ?? data?.error;
+        return {text: null, error: typeof message === 'string' ? message : `HTTP ${status}`};
+    }
+    if (typeof data?.text !== 'string')
+        return {text: null, error: 'No text in the reply'};
+    return {text: data.text.trim(), error: null};
+}
+
+// The languages the voice input can be set to: others are guessed
+export const VOICE_LANGUAGES = ['id', 'en'];
+// Languages not written in Latin letters: text in their letters is expected
+const OTHER_SCRIPTS = new Set(['ar', 'bg', 'bn', 'el', 'fa', 'he', 'hi', 'ja', 'ka', 'km',
+    'ko', 'lo', 'my', 'ne', 'ru', 'sr', 'ta', 'te', 'th', 'uk', 'ur', 'zh']);
+
+/**
+ * @param {object} settings - of chatbot.json
+ * @returns {string} the language the user speaks, '' to have it guessed
+ */
+export function voiceLanguage(settings) {
+    const language = settings?.voiceLanguage;
+    return VOICE_LANGUAGES.includes(language) ? language : '';
+}
+
+/**
+ * The language of the desktop, out of names as `id_ID.UTF-8`.
+ *
+ * @param {string[]} names
+ * @returns {string} as `id`, or ''
+ */
+export function localeLanguage(names) {
+    for (const name of names ?? []) {
+        const match = /^([a-z]{2,3})(?:[_.@]|$)/.exec(String(name));
+        if (match)
+            return match[1];
+    }
+    return '';
+}
+
+/**
+ * Whether what was said came back in the letters of a language that the user
+ * most likely does not speak: the language was guessed wrong. It is asked
+ * again then, in the language of the desktop.
+ *
+ * @param {string} text - what was heard
+ * @param {string} language - of the desktop
+ * @returns {boolean}
+ */
+export function heardWrongScript(text, language) {
+    if (!language || OTHER_SCRIPTS.has(language))
+        return false;
+    return /(?!\p{Script=Latin})\p{L}/u.test(String(text ?? ''));
+}
+
+/**
+ * Words that tell which language to expect, and how names are written: what
+ * the user wrote last in the chat.
+ *
+ * @param {object[]} items - of the chat
+ * @returns {string}
+ */
+export function voicePrompt(items) {
+    const texts = (items ?? []).filter(item => item?.type === 'user' &&
+        typeof item.text === 'string' && !heardWrongScript(item.text, 'en'))
+        .slice(-3).map(item => item.text.replace(/\s+/g, ' ').trim());
+    return texts.join(' ').slice(-300);
+}

@@ -113,6 +113,11 @@ export class ChatSession {
         }
     }
 
+    /** Show something that went wrong outside of the conversation. */
+    report(text) {
+        this._add({ type: 'error', text });
+    }
+
     /** The messages for the model, for keeping. Not complete while it is busy. */
     get history() {
         return this._history;

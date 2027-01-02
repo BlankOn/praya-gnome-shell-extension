@@ -592,6 +592,13 @@
     color: #f2f2f2;
 }
 
+/* What is selected in a message */
+.praya-chat-text,
+.praya-chat-code {
+    selection-background-color: #3584e4;
+    selected-color: #ffffff;
+}
+
 .praya-chat-user-row {
     padding-left: 90px;
 }
@@ -705,7 +712,7 @@
 }
 
 .praya-chat-input {
-    margin-bottom: 22px;
+    margin-bottom: 24px;
     padding: 6px 8px 8px 8px;
     border-radius: 14px;
     border: 1px solid rgba(255, 255, 255, 0.2);
@@ -737,6 +744,54 @@
     color: rgba(255, 255, 255, 0.8);
 }
 
+.praya-chat-model-button {
+    border-radius: 6px;
+    padding: 3px 6px;
+}
+
+.praya-chat-model-button:hover,
+.praya-chat-model-button:focus {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+.praya-chat-menu {
+    border-radius: 10px;
+    padding: 5px;
+    background-color: #2a2a2a;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.praya-chat-menu-item {
+    border-radius: 6px;
+    padding: 6px 12px;
+    color: rgba(255, 255, 255, 0.8);
+}
+
+.praya-chat-menu-item:hover,
+.praya-chat-menu-item:focus {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+.praya-chat-menu-current {
+    font-weight: bold;
+    color: #ffffff;
+}
+
+.praya-chat-selection-copy {
+    border-radius: 8px;
+    padding: 5px 12px;
+    background-color: #3a3a3a;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: #ffffff;
+    font-size: 0.95em;
+}
+
+.praya-chat-selection-copy:hover {
+    background-color: #4a4a4a;
+}
+
 .praya-chat-history {
     padding: 8px 0 20px 0;
     spacing: 2px;
@@ -762,6 +817,23 @@
 
 .praya-chat-model {
     color: rgba(255, 255, 255, 0.5);
+}
+
+.praya-chat-mic {
+    border-radius: 8px;
+    padding: 7px;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.praya-chat-mic:hover,
+.praya-chat-mic:focus {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+.praya-chat-mic:checked {
+    background-color: #3584e4;
+    color: #ffffff;
 }
 
 .praya-chat-send {

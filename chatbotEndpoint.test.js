@@ -368,3 +368,113 @@ test('a chat that changes provider halfway', () => {
         { type: 'tool_use', id: 'c1', name: 'run_command', input: { command: 'ls' } },
     ]);
 });
+
+// ----------------------------------------------------------------------
+// Searching with the provider itself
+// ----------------------------------------------------------------------
+test('which providers search by themselves', async () => {
+    const { providerSearches } = await import('./chatbotEndpoint.js');
+    assert.equal(providerSearches('openai'), true);
+    assert.equal(providerSearches('anthropic'), true);
+    for (const other of ['deepseek', 'openai-compatible', 'anthropic-compatible', undefined])
+        assert.equal(providerSearches(other), false);
+});
+
+test('a search request for each protocol', async () => {
+    const m = await import('./chatbotEndpoint.js');
+    let request = m.buildSearchRequest('openai', 'gpt-4o', 'KEY', 'gnome 51');
+    assert.deepEqual(request.headers, [['Authorization', 'Bearer KEY']]);
+    let body = JSON.parse(request.body);
+    assert.equal(body.model, m.OPENAI_SEARCH_MODEL);
+    assert.deepEqual(body.web_search_options, {});
+    assert.equal(body.messages.length, 1);
+    assert.ok(body.messages[0].content.endsWith('gnome 51'));
+    assert.equal(body.tools, undefined);
+
+    request = m.buildSearchRequest('anthropic', 'claude-x', 'KEY', 'gnome 51');
+    assert.deepEqual(request.headers, [['anthropic-version', m.ANTHROPIC_VERSION], ['x-api-key', 'KEY']]);
+    body = JSON.parse(request.body);
+    assert.equal(body.model, 'claude-x');
+    assert.ok(body.max_tokens > 0);
+    assert.deepEqual(body.tools.map(t => [t.type, t.name]), [[m.ANTHROPIC_SEARCH_TOOL, 'web_search']]);
+});
+
+test('what a search of OpenAI found, with its sources', async () => {
+    const { parseSearchResponse } = await import('./chatbotEndpoint.js');
+    let reply = JSON.stringify({choices: [{message: {
+        content: ' GNOME 51 is out. ',
+        annotations: [
+            {type: 'url_citation', url_citation: {url: 'https://a.test/x', title: ' Release '}},
+            {type: 'url_citation', url_citation: {url: 'https://a.test/x', title: 'Again'}},
+            {type: 'url_citation', url_citation: {url: 'javascript:alert(1)', title: 'Bad'}},
+            {type: 'url_citation', url_citation: {url: 'https://b.test/'}},
+            {type: 'other'},
+        ],
+    }}]});
+    assert.deepEqual(parseSearchResponse('openai', 200, reply), {
+        content: 'GNOME 51 is out.\n\nSources:\n- Release: https://a.test/x\n- https://b.test/',
+        error: null,
+    });
+    reply = JSON.stringify({choices: [{message: {content: 'Nothing cited.'}}]});
+    assert.equal(parseSearchResponse('openai', 200, reply).content, 'Nothing cited.');
+});
+
+test('what a search of Anthropic found, with its sources', async () => {
+    const { parseSearchResponse } = await import('./chatbotEndpoint.js');
+    let reply = JSON.stringify({stop_reason: 'end_turn', content: [
+        {type: 'text', text: 'I will search.'},
+        {type: 'server_tool_use', id: 's1', name: 'web_search', input: {query: 'x'}},
+        {type: 'web_search_tool_result', tool_use_id: 's1', content: [
+            {type: 'web_search_result', url: 'https://a.test/', title: 'A', encrypted_content: 'zzz'},
+        ]},
+        {type: 'web_search_tool_result', tool_use_id: 's2',
+            content: {type: 'web_search_tool_result_error', error_code: 'too_many_requests'}},
+        {type: 'text', text: ' It is out.', citations: [{url: 'https://a.test/'}]},
+    ]});
+    assert.deepEqual(parseSearchResponse('anthropic', 200, reply), {
+        content: 'I will search. It is out.\n\nSources:\n- A: https://a.test/',
+        error: null,
+    });
+});
+
+test('a search that failed', async () => {
+    const { parseSearchResponse } = await import('./chatbotEndpoint.js');
+    assert.deepEqual(parseSearchResponse('openai', 404,
+        JSON.stringify({error: {message: 'The model does not exist'}})),
+    {content: null, error: 'The model does not exist'});
+    assert.deepEqual(parseSearchResponse('openai', 502, '<html>'), {content: null, error: 'HTTP 502'});
+    assert.equal(parseSearchResponse('openai', 200, '{"choices": []}').error, 'The search gave nothing');
+    assert.equal(parseSearchResponse('anthropic', 200, '{"content": "x"}').error, 'The search gave nothing');
+    assert.equal(parseSearchResponse('anthropic', 529, '{"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}').error, 'Overloaded');
+});
+
+test('what was said, out of the reply', async () => {
+    const { parseTranscription } = await import('./chatbotEndpoint.js');
+    assert.deepEqual(parseTranscription(200, '{"text": " Buka Firefox. "}'), {text: 'Buka Firefox.', error: null});
+    assert.deepEqual(parseTranscription(200, '{"text": ""}'), {text: '', error: null});
+    assert.equal(parseTranscription(401, '{"error": {"message": "Incorrect API key"}}').error, 'Incorrect API key');
+    assert.equal(parseTranscription(500, 'oops').error, 'HTTP 500');
+    assert.equal(parseTranscription(200, '{}').error, 'No text in the reply');
+});
+
+test('the language of the voice input', async () => {
+    const { heardWrongScript, localeLanguage, voiceLanguage, voicePrompt } =
+        await import('./chatbotEndpoint.js');
+    assert.equal(voiceLanguage({ voiceLanguage: 'id' }), 'id');
+    assert.equal(voiceLanguage({ voiceLanguage: 'xx' }), '');
+    assert.equal(voiceLanguage({}), '');
+    assert.equal(localeLanguage(['C', 'en_US.UTF-8', 'en']), 'en');
+    assert.equal(localeLanguage(['id_ID.UTF-8']), 'id');
+    assert.equal(localeLanguage(['C', 'POSIX']), '');
+    assert.equal(heardWrongScript('Tolong buka berkas café, 100%!', 'en'), false);
+    assert.equal(heardWrongScript('\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35', 'en'), true);
+    assert.equal(heardWrongScript('\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35', 'th'), false);
+    assert.equal(heardWrongScript('\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35', ''), false);
+    assert.equal(voicePrompt([
+        { type: 'user', text: 'cari  berkas\nnoctua' },
+        { type: 'assistant', text: 'no' },
+        { type: 'user', text: '\u0e2a\u0e27\u0e31' },
+        { type: 'user', text: 'buka firefox' },
+    ]), 'cari berkas noctua buka firefox');
+    assert.equal(voicePrompt([]), '');
+});

@@ -39,7 +39,7 @@ export class ChatWindow {
      * @param {Function} o.isKeyboard - whether an actor is the on-screen keyboard
      * @param {Function} o.onEnd - when the user ends the conversation
      */
-    constructor({ button, session, settings, notchStyle, from, isKeyboard, onEnd, onNew, history }) {
+    constructor({ button, session, settings, notchStyle, from, isKeyboard, onEnd, onNew, history, voice }) {
         this._button = button;
         this._isKeyboard = isKeyboard;
         this._notchStyle = notchStyle;
@@ -66,6 +66,8 @@ export class ChatWindow {
         });
         this._viewOptions = {
             settings, width: this._to.width, height: this._to.height, onClose: onEnd, onNew, history,
+            voice,
+            onKeyTap: () => this.close(),
         };
         this._view = new ChatView({ session, ...this._viewOptions });
         this.actor.add_child(this._view);
@@ -252,6 +254,16 @@ export class ChatWindow {
         }
     }
 
+    /** The key of the chat went down. @closes: whether a tap of it closes. */
+    keyPressed(closes) {
+        this._view?.keyPressed(closes);
+    }
+
+    /** Whether the Super key was held just now, as for talking, not tapped. */
+    wasKeyHeld() {
+        return this._view?.wasKeyHeld() ?? false;
+    }
+
     _releaseKeyboard() {
         if (this._grab)
             Main.popModal(this._grab);
@@ -263,7 +275,9 @@ export class ChatWindow {
         if (type === Clutter.EventType.KEY_PRESS) {
             if (event.get_key_symbol() !== Clutter.KEY_Escape)
                 return Clutter.EVENT_PROPAGATE;
-            this.close();
+            // First what it is listening to
+            if (!this._view?.cancelVoice())
+                this.close();
             return Clutter.EVENT_STOP;
         }
         if (type !== Clutter.EventType.BUTTON_PRESS && type !== Clutter.EventType.TOUCH_BEGIN)

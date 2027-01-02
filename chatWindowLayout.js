@@ -8,10 +8,11 @@
  */
 
 // Of the monitor, and of what is left of it beside the panel
-const WIDTH = 0.67;
+const WIDTH = 0.58;
 const HEIGHT = 0.64;
 // Lines get too long to read on a very wide monitor, in logical pixels
-const MAX_WIDTH = 1400;
+// About that of the chat in other desktop apps: lines stay easy to read
+const MAX_WIDTH = 820;
 const MIN_WIDTH = 480;
 const MIN_HEIGHT = 400;
 const MARGIN = 24;

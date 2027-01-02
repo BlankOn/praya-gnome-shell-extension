@@ -11,10 +11,10 @@ import { chatRect, morphRect } from './chatWindowLayout.js';
 
 const monitor = { x: 0, y: 0, width: 1920, height: 1248 };
 
-test('two thirds of the width, in the middle, below the panel', () => {
+test('most of the width, in the middle, below the panel', () => {
     let rect = chatRect({ monitor, panel: { y: 0, height: 40 }, up: false, scale: 1 });
-    assert.equal(rect.width, 1286);
-    assert.equal(rect.x, 317);
+    assert.equal(rect.width, 820);
+    assert.equal(rect.x, 550);
     assert.equal(rect.y, 40);
     assert.equal(rect.height, Math.round(1208 * 0.64));
 });
@@ -46,7 +46,7 @@ test('not too wide on a wide monitor, not too small on a small one', () => {
         monitor: { x: 0, y: 0, width: 5120, height: 1440 },
         panel: { y: 0, height: 32 }, up: false, scale: 1,
     });
-    assert.equal(wide.width, 1400);
+    assert.equal(wide.width, 820);
     let small = chatRect({
         monitor: { x: 0, y: 0, width: 640, height: 480 },
         panel: { y: 0, height: 32 }, up: false, scale: 1,
@@ -66,7 +66,7 @@ test('scaled limits', () => {
         monitor: { x: 0, y: 0, width: 6000, height: 3000 },
         panel: { y: 0, height: 64 }, up: false, scale: 2,
     });
-    assert.equal(rect.width, 2800);
+    assert.equal(rect.width, 1640);
 });
 
 test('from the menu to the chat, always at the panel', () => {

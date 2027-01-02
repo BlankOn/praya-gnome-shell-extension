@@ -1385,6 +1385,51 @@ export default class PrayaExtension extends Extension {
     // the menu. A key by itself cannot be grabbed, but Mutter knows one more
     // that acts when tapped alone: the key that shows where the pointer is.
     _setupChatKey() {
+        // While the shell starts a key alone cannot be grabbed yet
+        if (Main.layoutManager._startingUp) {
+            Main.layoutManager.connectObject('startup-complete', () => {
+                Main.layoutManager.disconnectObject(this._chatKeyStartup);
+                if (this._chatKeyStartup)
+                    this._setupChatKey();
+            }, this._chatKeyStartup = {});
+            return;
+        }
+        this._chatKeyStartup = null;
+        // The key itself, where GNOME lets it be grabbed: that tells when it
+        // is pressed, so that holding it can start the voice input
+        try {
+            // Left there by an earlier version or after a crash, it keeps the
+            // key to itself, until a moment after it is taken away
+            if (!this._chatKeyRetried &&
+                this._mutterSettings.settings_schema.has_key(LOCATE_POINTER_KEY) &&
+                this._mutterSettings.get_string(LOCATE_POINTER_KEY) === CHAT_KEY) {
+                this._mutterSettings.reset(LOCATE_POINTER_KEY);
+                this._chatKeyRetried = true;
+                this._chatKeyRetryId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
+                    this._chatKeyRetryId = 0;
+                    this._setupChatKey();
+                    return GLib.SOURCE_REMOVE;
+                });
+                return;
+            }
+            this._chatKeyRetried = false;
+            let action = global.display.grab_accelerator(CHAT_KEY, Meta.KeyBindingFlags.NONE);
+            if (action !== Meta.KeyBindingAction.NONE) {
+                this._chatKeyAction = action;
+                Main.wm.allowKeybinding(
+                    Meta.external_binding_name_for_action(action), Shell.ActionMode.ALL);
+                this._chatKeyPressedId = global.display.connect('accelerator-activated',
+                    (_display, activated) => {
+                        if (activated === this._chatKeyAction)
+                            this._indicator?.chatKeyPressed();
+                    });
+                return;
+            }
+        } catch (e) {
+            log(`Praya: the key for the AI chat cannot be grabbed: ${e.message}`);
+            this._ungrabChatKey();
+        }
+        // Otherwise only a tap of it, told when it is let go
         try {
             if (!this._mutterSettings.settings_schema.has_key(LOCATE_POINTER_KEY))
                 return;
@@ -1407,7 +1452,24 @@ export default class PrayaExtension extends Extension {
         }
     }
 
+    _ungrabChatKey() {
+        if (this._chatKeyPressedId)
+            global.display.disconnect(this._chatKeyPressedId);
+        this._chatKeyPressedId = 0;
+        if (this._chatKeyAction)
+            global.display.ungrab_accelerator(this._chatKeyAction);
+        this._chatKeyAction = 0;
+    }
+
     _removeChatKey() {
+        if (this._chatKeyStartup)
+            Main.layoutManager.disconnectObject(this._chatKeyStartup);
+        this._chatKeyStartup = null;
+        if (this._chatKeyRetryId)
+            GLib.source_remove(this._chatKeyRetryId);
+        this._chatKeyRetryId = 0;
+        this._chatKeyRetried = false;
+        this._ungrabChatKey();
         if (this._chatKeyId)
             global.disconnect(this._chatKeyId);
         this._chatKeyId = 0;
