@@ -20,7 +20,7 @@ const NEARBY = 1.5;
 // How near a whole workspace the scrolling of the overview counts as done
 const SETTLED = 0.001;
 // How long the row that arrived stays, for its workspace to become the current one
-const SWITCH_WAIT_MS = 300;
+const SWITCH_WAIT_MS = 500;
 
 export class TaskbarSlide {
     /**
@@ -139,10 +139,16 @@ export class TaskbarSlide {
         if (!Main.overview.visible || this._group)
             return;
         let { value } = this._scroll;
-        if (Math.abs(value - Math.round(value)) < SETTLED) {
-            if (this._inOverview)
-                this._finish();
-            return;
+        // GNOME slows the scrolling down towards its end: it is this near
+        // for several frames, and only then is the workspace the current one
+        let settled = Math.abs(value - Math.round(value)) < SETTLED;
+        if (settled) {
+            if (!this._inOverview)
+                return;
+            value = Math.round(value);
+        } else {
+            // Scrolled on before the workspace became the current one
+            this._stopWaiting();
         }
         if (!this._inOverview) {
             this._end();
@@ -176,6 +182,8 @@ export class TaskbarSlide {
             if (row)
                 this._places.set(row, { workspace, distance: Math.abs(i - value) * distance });
         }
+        if (settled)
+            this._finish();
     }
 
     // Keep the layer over the taskbar, and within its part of the panel. Not
@@ -207,16 +215,18 @@ export class TaskbarSlide {
     // windows of that workspace by then, or those of the old one show for a
     // frame: so it is made anew here, and where the workspace is not the
     // current one yet, the row stays until it is.
-    _finish() {
+    _finish(waited = false) {
         let manager = global.workspace_manager;
         let arrived = this._arrived();
-        if (arrived && arrived !== manager.get_active_workspace() && !this._waited) {
-            this._waited = true;
+        if (!waited && arrived && arrived !== manager.get_active_workspace()) {
+            // Called again for each frame the scrolling is near its end
+            if (this._waitId)
+                return;
             // The desktops are gone: only the rows are left, where they are
             this._groupIds?.forEach(id => this._group.disconnect(id));
             this._groupIds = null;
             this._group = null;
-            let done = () => this._guard(() => this._finish());
+            let done = () => this._guard(() => this._finish(true));
             this._switchedId = manager.connect('active-workspace-changed', done);
             this._waitId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SWITCH_WAIT_MS, () => {
                 this._waitId = 0;
@@ -230,18 +240,21 @@ export class TaskbarSlide {
         this._end();
     }
 
-    _end() {
-        this._groupIds?.forEach(id => this._group.disconnect(id));
-        this._groupIds = null;
-        this._group = null;
-        this._inOverview = false;
+    _stopWaiting() {
         if (this._switchedId)
             global.workspace_manager.disconnect(this._switchedId);
         this._switchedId = 0;
         if (this._waitId)
             GLib.source_remove(this._waitId);
         this._waitId = 0;
-        this._waited = false;
+    }
+
+    _end() {
+        this._groupIds?.forEach(id => this._group.disconnect(id));
+        this._groupIds = null;
+        this._group = null;
+        this._inOverview = false;
+        this._stopWaiting();
 
         this._rows.forEach(row => row.destroy());
         this._rows.clear();

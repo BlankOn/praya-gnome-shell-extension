@@ -325,6 +325,9 @@ desktops GNOME slides, in it by how far the workspaces are scrolled
 When the slide ends the taskbar is made anew before it takes over, and where
 the workspace that arrived is not the current one yet, its row stays until it
 is (`_finish()`): otherwise the windows of the old workspace show for a frame.
+In the overview GNOME slows the scrolling down towards its end and only then
+makes the workspace the current one, so `_finish()` is called for several
+frames: only the first starts the wait.
 
 ## Preferences
 
