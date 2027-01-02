@@ -22,7 +22,7 @@ import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.j
 
 import { _ } from './translations.js';
 import { ChatbotAPI, ChatHistoryFile, ChatbotSettings, ChatImages } from './chatbot.js';
-import { chatRecord } from './chatHistory.js';
+import { chatRecord, chatToResume } from './chatHistory.js';
 import { voicePrompt } from './chatbotEndpoint.js';
 import {
     SEARCH_TOOL, calendarDay, changesCalendar, formatSearch, opensWindow, searchTerms, foundAny, formatLooseSearch, searchQueries
@@ -3894,8 +3894,17 @@ class PrayaIndicator extends PanelMenu.Button {
         this._openChat({ from, message: initialMessage });
     }
 
-    _getChatSession(saved = null) {
+    // @resume: go on with the chat that was used last when none is given, as
+    // after logging in. Not for a new chat that the user asked for.
+    _getChatSession(saved = null, resume = false) {
         if (!this._chatSession) {
+            if (!saved && resume) {
+                try {
+                    saved = chatToResume(this._getChatHistory().chats);
+                } catch (e) {
+                    logError(e, 'Praya: could not read the past chats');
+                }
+            }
             let api = new ChatbotAPI(this._chatbotSettings);
             this._chatId = saved?.id ?? GLib.uuid_string_random();
             this._chatOpenedWindow = false;
@@ -4142,7 +4151,7 @@ class PrayaIndicator extends PanelMenu.Button {
         this._chatWindow = null;
 
         this._chatbotSettings.reload();
-        let session = this._getChatSession();
+        let session = this._getChatSession(null, true);
         if (message && session.busy)
             session.draft = message;
         try {

@@ -155,6 +155,9 @@ and the left Super key always open the menu.
 - **`chatHistory.js`**: pure, tested: the past chats (50 at most) as kept in
   `~/.local/state/praya/chats.json`, which only the user can read. A chat is
   kept whenever it has answered; `ChatHistoryFile` in `chatbot.js` writes it.
+  The chat used last is gone on with after logging in (`chatToResume()`); a
+  new one only starts when the user asks for it. The view shows the last 20
+  messages, and 20 more each time it is scrolled to the top (`_showOlder()`).
 - **`chatTools.js`**: the D-Bus client of the tools. They run in
   **praya-service** (its service `tools`: internet search, terminal, GNOME desktop, the calendars of GNOME (with a Google Meet link
   for a new event in a calendar of a Google account), MCP servers
@@ -197,7 +200,9 @@ and the left Super key always open the menu.
   what should stay on the computer.
 
 The model is chosen in the bar of the input (`chooseModel()`), which writes
-`chatbot.json`. A part of an answer can be selected and copied, with the popup
+`chatbot.json`: among those of every provider that is set up
+(`modelChoices()`), as each provider keeps its own key. The voice input is
+locked in the preferences while OpenAI has no key (`canTranscribe()`). A part of an answer can be selected and copied, with the popup
 or Ctrl+C.
 
 What a tool is going to do is shown in full and as plain text
@@ -260,3 +265,18 @@ a fork of this extension. Both may be installed, but only one may be on:
 last, the one further down `enabled-extensions`, and turns the other off.
 After an update, `praya-update-user.sh` does not turn Praya on when Kancil
 is on.
+
+## The overview
+
+**`overviewPanel.js`** shows the Praya menu in GNOME's overview. It also shows
+the row of workspaces at the top from two workspaces on (`_keepThumbnails()`):
+GNOME only does from three. **`taskbarSlide.js`** moves the taskbar along with
+the desktop while switching workspaces: outside of the overview by the
+desktops GNOME slides, in it by how far the workspaces are scrolled
+(`_workspaceAdjustment`, a private part of GNOME: check it for each version).
+
+## Preferences
+
+**`praya-preferences.py`** lists its pages at the side, as the settings of
+GNOME do (`_build_layout()`, an `Adw.NavigationSplitView`); `add()` puts a
+page in the list.

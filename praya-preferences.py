@@ -346,6 +346,32 @@ def _provider_api_key(config, provider):
     return api_keys.get(provider, '')
 
 
+# Making what was said into text needs the key of this provider, whatever
+# provider the chat uses.
+TRANSCRIBE_PROVIDER = 'openai'
+
+
+def _is_configured(config, provider):
+    """Whether ``provider`` is set up: a built-in one has its key, a custom
+    one its address and model."""
+    if provider not in PROVIDERS:
+        return False
+    if _is_custom_provider(provider):
+        endpoint = _custom_endpoint(config, provider)
+        return bool(endpoint['baseUrl'].strip() and endpoint['model'].strip())
+    return bool(str(_provider_api_key(config, provider) or '').strip())
+
+
+def _provider_title(config, provider):
+    """The name of ``provider`` as listed: marked when it is set up."""
+    name = PROVIDERS[provider]['name']
+    return f'{name} ✓' if _is_configured(config, provider) else name
+
+
+def _can_transcribe(config):
+    return _is_configured(config, TRANSCRIBE_PROVIDER)
+
+
 def _is_custom_provider(provider):
     return bool(PROVIDERS.get(provider, {}).get('custom'))
 
@@ -438,20 +464,19 @@ def _save_json(path, data, mode=DEFAULT_CONFIG_MODE):
 # ---------------------------------------------------------------------------
 # Window
 # ---------------------------------------------------------------------------
-class PrayaPreferencesWindow(Adw.PreferencesWindow):
+class PrayaPreferencesWindow(Adw.ApplicationWindow):
     def __init__(self, app, **kwargs):
         super().__init__(
             application=app,
             title=_('Praya Preferences'),
             **kwargs,
         )
-        # The icons of the extension, for the tab of the AI
+        # The icons of the extension, for the page of the AI
         Gtk.IconTheme.get_for_display(self.get_display()).add_search_path(
             os.path.join(script_dir, 'assets'))
-        # The tabs move to the bottom when they do not fit at the top
         is_macbook = _is_macbook()
-        self.set_default_size(820 if is_macbook else 520, 680)
-        self.set_search_enabled(False)
+        self.set_default_size(900, 680)
+        self._build_layout()
 
         self._services = _migrate_panel_height(
             _load_json(SERVICES_CONFIG_PATH, DEFAULT_SERVICES_CONFIG))
@@ -483,6 +508,65 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._start_posture_polling()
 
         self.connect('close-request', self._on_close)
+
+    # ==================================================================
+    # The window: the pages listed at the side, as in the settings of GNOME
+    # ==================================================================
+    def _build_layout(self):
+        self._pages = Gtk.Stack(vexpand=True, hexpand=True)
+        self._page_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self._page_list.add_css_class('navigation-sidebar')
+        self._page_list.connect('row-selected', self._on_page_selected)
+        self._page_list.connect('row-activated', self._on_page_activated)
+
+        sidebar = Adw.ToolbarView()
+        sidebar.add_top_bar(Adw.HeaderBar())
+        sidebar.set_content(Gtk.ScrolledWindow(
+            child=self._page_list, hscrollbar_policy=Gtk.PolicyType.NEVER))
+
+        content = Adw.ToolbarView()
+        content.add_top_bar(Adw.HeaderBar())
+        content.set_content(self._pages)
+        self._content_page = Adw.NavigationPage(title=_('Praya Preferences'), child=content)
+
+        self._split = Adw.NavigationSplitView(
+            sidebar=Adw.NavigationPage(title=_('Praya Preferences'), child=sidebar),
+            content=self._content_page,
+            min_sidebar_width=200,
+            max_sidebar_width=260,
+        )
+        self.set_content(self._split)
+
+        # In a narrow window only one of the two is shown
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse('max-width: 600sp'))
+        narrow.add_setter(self._split, 'collapsed', True)
+        self.add_breakpoint(narrow)
+
+    def add(self, page):
+        """Add a page: its title and icon are listed at the side."""
+        name = f'page-{len(self._pages.get_pages())}'
+        self._pages.add_named(page, name)
+
+        box = Gtk.Box(spacing=12, margin_top=10, margin_bottom=10,
+                      margin_start=6, margin_end=6)
+        box.append(Gtk.Image.new_from_icon_name(page.get_icon_name() or 'preferences-other-symbolic'))
+        box.append(Gtk.Label(label=page.get_title(), xalign=0, hexpand=True))
+        row = Gtk.ListBoxRow(child=box)
+        row.page_name = name
+        row.page_title = page.get_title()
+        self._page_list.append(row)
+        if self._page_list.get_selected_row() is None:
+            self._page_list.select_row(row)
+
+    def _on_page_selected(self, _list, row):
+        if row is None:
+            return
+        self._pages.set_visible_child_name(row.page_name)
+        self._content_page.set_title(row.page_title)
+
+    def _on_page_activated(self, _list, _row):
+        # In a narrow window the page takes the place of the list
+        self._split.set_show_content(True)
 
     # ==================================================================
     # Page 1: Panel (the menu), and the page of the taskbar
@@ -998,7 +1082,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
             icon_name='agent-robot-symbolic',
         )
         ai_group = Adw.PreferencesGroup(
-            title=_('Artificial Intelligence'),
+            title=_('Artificial Intelligence Providers'),
         )
 
         self._ai_enable_row = Adw.SwitchRow(title=_('Enable'))
@@ -1008,7 +1092,9 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
 
         # Provider combo
         self._provider_row = Adw.ComboRow(title=_('Provider'))
-        provider_names = [PROVIDERS[k]['name'] for k in PROVIDERS]
+        # Several can be set up: each keeps its own key, and the chat can
+        # switch among those that are. They are marked in the list.
+        provider_names = [_provider_title(self._chatbot, k) for k in PROVIDERS]
         provider_model = Gtk.StringList.new(provider_names)
         self._provider_row.set_model(provider_model)
         # Set initial selection
@@ -1105,6 +1191,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
 
         voice_switch = Adw.SwitchRow(title=_('Voice Input'))
         voice_switch.set_active(self._chatbot.get('voiceInput') is True)
+        self._voice_switch = voice_switch
         voice_switch.connect('notify::active', self._on_ai_voice_input_changed)
         input_group.add(voice_switch)
 
@@ -1120,8 +1207,11 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._voice_language_row = voice_row
         input_group.add(voice_row)
 
-        ai_page.add(tools_group)
+        # Locked while the provider that makes speech into text is not set up
+        self._update_voice_lock()
+
         ai_page.add(input_group)
+        ai_page.add(tools_group)
 
         page.add(posture_group)
 
@@ -1382,7 +1472,36 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._services['ai'] = enabled
         self._save_services()
 
+    def _refresh_providers(self):
+        """Mark the providers that are set up, and lock what needs one that is not."""
+        names = self._provider_row.get_model()
+        for index, provider in enumerate(PROVIDERS):
+            title = _provider_title(self._chatbot, provider)
+            if names.get_string(index) != title:
+                # The selection stays, so nothing is to be saved for it
+                self._providers_loading = True
+                try:
+                    selected = self._provider_row.get_selected()
+                    names.splice(index, 1, [title])
+                    self._provider_row.set_selected(selected)
+                finally:
+                    self._providers_loading = False
+        self._update_voice_lock()
+
+    def _update_voice_lock(self):
+        """The voice input needs a provider that makes speech into text."""
+        switch = getattr(self, '_voice_switch', None)
+        if switch is None:
+            return
+        able = _can_transcribe(self._chatbot)
+        switch.set_sensitive(able)
+        if not able and switch.get_active():
+            switch.set_active(False)
+        self._voice_language_row.set_visible(able and switch.get_active())
+
     def _on_provider_changed(self, row, _pspec):
+        if getattr(self, '_providers_loading', False):
+            return
         self._update_model_list()
         self._chatbot['provider'] = self._current_provider_key()
         # Show the key belonging to the newly selected provider instead of
@@ -1407,6 +1526,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         api_keys = self._chatbot.setdefault('apiKeys', {})
         api_keys[self._current_provider_key()] = row.get_text()
         self._save_chatbot()
+        self._refresh_providers()
 
     def _on_ai_key_changed(self, row, _pspec):
         self._chatbot['chatKey'] = CHAT_KEYS[row.get_selected()][0]
@@ -1507,6 +1627,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         entry = endpoints.setdefault(pkey, {})
         entry[field] = value.strip()
         self._save_chatbot()
+        self._refresh_providers()
 
     def _on_baseurl_changed(self, row):
         self._update_baseurl_feedback()

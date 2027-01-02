@@ -629,3 +629,42 @@ export function voicePrompt(items) {
         .slice(-3).map(item => item.text.replace(/\s+/g, ' ').trim());
     return texts.join(' ').slice(-300);
 }
+
+/**
+ * The providers that are set up: a built-in one has its key, a custom one its
+ * address and model.
+ *
+ * @param {object} settings - of chatbot.json
+ * @returns {string[]} their keys, in the order of PROVIDERS
+ */
+export function configuredProviders(settings) {
+    return Object.keys(PROVIDERS).filter(provider => isConfigured(settings, provider));
+}
+
+/**
+ * What the chat can switch to: the models of each provider that is set up.
+ * The provider in use is among them also when it is not set up, so that the
+ * chat shows what it has.
+ *
+ * @param {object} settings - of chatbot.json
+ * @returns {object[]} {provider, providerName, models} of each
+ */
+export function modelChoices(settings) {
+    const current = settings?.provider;
+    return Object.keys(PROVIDERS)
+        .filter(provider => provider === current || isConfigured(settings, provider))
+        .map(provider => {
+            const custom = customEndpointConfig(settings, provider).model;
+            return {
+                provider,
+                providerName: PROVIDERS[provider].name,
+                models: isCustomProvider(provider) ? [custom].filter(Boolean) : PROVIDERS[provider].models,
+            };
+        })
+        .filter(choice => choice.models.length > 0);
+}
+
+/** Whether what was said can be made into text: that needs the key of OpenAI. */
+export function canTranscribe(settings) {
+    return resolveApiKey(settings, TRANSCRIBE_PROVIDER).trim().length > 0;
+}

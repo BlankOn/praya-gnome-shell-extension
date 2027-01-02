@@ -506,3 +506,27 @@ test('a message with images, for both protocols', async () => {
     ]);
     assert.equal(anthropic[1].content, 'A cat.');
 });
+
+test('the providers that are set up, and what the chat can switch to', async () => {
+    const { configuredProviders, modelChoices, canTranscribe, PROVIDERS } = await import('./chatbotEndpoint.js');
+    const settings = {
+        provider: 'openai', model: 'gpt-4o',
+        apiKeys: { openai: 'k1', deepseek: 'k2', anthropic: '' },
+        customEndpoints: {
+            'openai-compatible': { baseUrl: 'http://localhost:8080/v1', model: 'local' },
+            'anthropic-compatible': { baseUrl: '', model: 'x' },
+        },
+    };
+    assert.deepEqual(configuredProviders(settings), ['openai', 'deepseek', 'openai-compatible']);
+    const choices = modelChoices(settings);
+    assert.deepEqual(choices.map(c => c.provider), ['openai', 'deepseek', 'openai-compatible']);
+    assert.deepEqual(choices[0].models, PROVIDERS.openai.models);
+    assert.equal(choices[1].providerName, 'DeepSeek');
+    assert.deepEqual(choices[2].models, ['local']);
+    // The one in use is there without its key too
+    assert.deepEqual(modelChoices({ provider: 'anthropic', apiKeys: {} }).map(c => c.provider), ['anthropic']);
+    assert.deepEqual(modelChoices({}), []);
+    assert.equal(canTranscribe(settings), true);
+    assert.equal(canTranscribe({ provider: 'deepseek', apiKeys: { deepseek: 'k', openai: ' ' } }), false);
+    assert.equal(canTranscribe(undefined), false);
+});

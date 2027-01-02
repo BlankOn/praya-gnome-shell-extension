@@ -16,6 +16,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 // Rows are made once their workspace is this close, in workspaces. More than
 // one, so that they are ready before any of it can be seen.
 const NEARBY = 1.5;
+// How near a whole workspace the scrolling of the overview counts as done
+const SETTLED = 0.001;
 
 export class TaskbarSlide {
     /**
@@ -24,6 +26,7 @@ export class TaskbarSlide {
     constructor(taskbar) {
         this._taskbar = taskbar;
         this._group = null;
+        this._inOverview = false;
         this._rows = new Map();
 
         // Takes no room itself: the rows are drawn outside of it, over the
@@ -44,10 +47,27 @@ export class TaskbarSlide {
                 actor.index === Main.layoutManager.primaryIndex)
                 this._guard(() => this._begin(actor));
         });
+
+        // In the overview GNOME scrolls the workspaces instead: its place
+        // between them is in this, as a number of workspaces
+        this._scroll = Main.overview._overview?.controls?._workspaceAdjustment ?? null;
+        if (this._scroll) {
+            this._scrollId = this._scroll.connect('notify::value',
+                () => this._guard(() => this._onOverviewScroll()));
+            this._hidingId = Main.overview.connect('hiding', () => {
+                if (this._inOverview)
+                    this._guard(() => this._finish());
+            });
+        }
     }
 
     destroy() {
         Main.uiGroup.disconnect(this._addedId);
+        if (this._scroll) {
+            this._scroll.disconnect(this._scrollId);
+            Main.overview.disconnect(this._hidingId);
+            this._scroll = null;
+        }
         this._end();
         this._layer.destroy();
     }
@@ -105,6 +125,50 @@ export class TaskbarSlide {
         }
     }
 
+    // The workspaces of the overview are scrolled: between two of them the
+    // rows of both are shown, as far along as the workspaces are
+    _onOverviewScroll() {
+        // Outside of the overview GNOME slides the desktops, see _begin()
+        if (!Main.overview.visible || this._group)
+            return;
+        let { value } = this._scroll;
+        if (Math.abs(value - Math.round(value)) < SETTLED) {
+            if (this._inOverview)
+                this._finish();
+            return;
+        }
+        if (!this._inOverview) {
+            this._end();
+            if (!this._taskbar.mapped)
+                return;
+            this._inOverview = true;
+            this._taskbar.prepareSlide();
+            this._taskbar.opacity = 0;
+        }
+
+        let bar = this._placeLayer();
+        let rtl = this._taskbar.get_text_direction() === Clutter.TextDirection.RTL;
+        // As far as a desktop goes outside of the overview: the monitor
+        let distance = Main.layoutManager.primaryMonitor?.width ?? bar.get_width();
+        let manager = global.workspace_manager;
+        for (let i = 0; i < manager.n_workspaces; i++) {
+            let workspace = manager.get_workspace_by_index(i);
+            let row = this._rows.get(workspace);
+            if (!row && Math.abs(i - value) < NEARBY) {
+                row = this._taskbar.createRow(workspace);
+                this._rows.set(workspace, row);
+                row.height = bar.get_height();
+                this._layer.add_child(row);
+                row.settle();
+            }
+            row?.set({
+                translation_x: (i - value) * distance * (rtl ? -1 : 1) +
+                    (rtl ? bar.get_width() - row.width : 0),
+                translation_y: 0,
+            });
+        }
+    }
+
     // Keep the layer over the taskbar, and within its part of the panel. Not
     // done when they get another place, as nothing can be moved by then.
     _placeLayer() {
@@ -130,6 +194,7 @@ export class TaskbarSlide {
         this._groupIds?.forEach(id => this._group.disconnect(id));
         this._groupIds = null;
         this._group = null;
+        this._inOverview = false;
 
         this._rows.forEach(row => row.destroy());
         this._rows.clear();

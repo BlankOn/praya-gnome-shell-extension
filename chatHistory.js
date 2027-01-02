@@ -104,3 +104,37 @@ export function parseChats(text) {
 export function serializeChats(chats) {
     return JSON.stringify({ version: 1, chats });
 }
+
+// How many messages of a chat are shown at first, and added each time the
+// user scrolls up to the first of them
+export const PAGE = 20;
+
+/**
+ * Which messages of a chat to show at first: the last ones.
+ *
+ * @param {number} count - how many there are
+ * @returns {number} the index of the first one shown
+ */
+export function firstShown(count) {
+    return Math.max(0, count - PAGE);
+}
+
+/**
+ * Which messages to add above those shown.
+ *
+ * @param {number} first - the index of the first one shown
+ * @returns {number} the index of the first one to show now
+ */
+export function olderFrom(first) {
+    return Math.max(0, first - PAGE);
+}
+
+/**
+ * The chat to go on with when none is open yet, as after logging in: the one
+ * that was used last.
+ *
+ * @param {object[]} chats - the newest first
+ */
+export function chatToResume(chats) {
+    return chats?.[0] ?? null;
+}

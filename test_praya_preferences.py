@@ -520,6 +520,25 @@ class McpServersTest(unittest.TestCase):
         self.assertEqual(prefs.VOICE_LANGUAGES[0][0], '')
         self.assertIn('id', [code for code, _name in prefs.VOICE_LANGUAGES])
 
+    def test_providers_that_are_set_up(self):
+        config = {
+            'apiKeys': {'openai': 'k', 'deepseek': ' '},
+            'customEndpoints': {
+                'openai-compatible': {'baseUrl': 'http://localhost:1/v1', 'model': 'm'},
+                'anthropic-compatible': {'baseUrl': '', 'model': 'm'},
+            },
+        }
+        ready = [p for p in prefs.PROVIDERS if prefs._is_configured(config, p)]
+        self.assertEqual(ready, ['openai', 'openai-compatible'])
+        self.assertEqual(prefs._provider_title(config, 'openai'), 'ChatGPT ✓')
+        self.assertEqual(prefs._provider_title(config, 'deepseek'), 'DeepSeek')
+        self.assertFalse(prefs._is_configured(config, 'nothing'))
+
+    def test_voice_input_needs_the_provider_that_transcribes(self):
+        self.assertTrue(prefs._can_transcribe({'apiKeys': {'openai': 'k'}}))
+        self.assertFalse(prefs._can_transcribe({'apiKeys': {'deepseek': 'k'}}))
+        self.assertFalse(prefs._can_transcribe({}))
+
     def test_voice_input_is_off_by_default(self):
         self.assertIs(prefs.DEFAULT_CHATBOT_CONFIG['voiceInput'], False)
 

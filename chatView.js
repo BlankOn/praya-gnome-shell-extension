@@ -15,6 +15,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 import { Spinner } from 'resource:///org/gnome/shell/ui/animation.js';
 
+import { firstShown, olderFrom } from './chatHistory.js';
 import {
     MAX_IMAGES, clipboardImageType, fileName, fitImage, imageFiles, localPaths,
 } from './chatImages.js';
@@ -313,6 +314,17 @@ class PrayaChatView extends St.BoxLayout {
         const { vadjustment } = this._scrollView;
         vadjustment.connectObject(
             'changed', () => {
+                // Older messages were put above: what was read stays in place
+                const grew = this._grewFrom;
+                this._grewFrom = null;
+                if (grew && vadjustment.upper > grew.upper) {
+                    this._following = true;
+                    vadjustment.value = grew.value + vadjustment.upper - grew.upper;
+                    this._following = false;
+                }
+                // Nothing to scroll yet: more of them fit
+                if (vadjustment.upper <= vadjustment.page_size)
+                    this._showOlder();
                 if (!this._atEnd)
                     return;
                 this._following = true;
@@ -325,9 +337,14 @@ class PrayaChatView extends St.BoxLayout {
                     return;
                 this._atEnd = vadjustment.value >=
                     vadjustment.upper - vadjustment.page_size - 8 * scale;
+                if (vadjustment.value <= 8 * scale)
+                    this._showOlder();
             }, this);
 
-        session.items.forEach(item => this._addRow(item));
+        // The last messages only: the older ones come when the user scrolls
+        // up to the first of them
+        this._firstShown = firstShown(session.items.length);
+        session.items.slice(this._firstShown).forEach(item => this._addRow(item));
         session.view = {
             onAdded: item => this._addRow(item),
             onChanged: item => this._updateRow(item),
@@ -597,23 +614,33 @@ class PrayaChatView extends St.BoxLayout {
     // ------------------------------------------------------------------
     _showModelMenu(button, settings) {
         const menu = this._modelMenu = column({ style_class: 'praya-chat-menu', x_expand: false });
-        for (const name of settings.models) {
-            const item = new St.Button({
-                label: name,
-                style_class: 'praya-chat-menu-item',
-                x_align: Clutter.ActorAlign.FILL,
-                can_focus: true,
-            });
-            item.get_child().x_align = Clutter.ActorAlign.START;
-            if (name === settings.effectiveModel)
-                item.add_style_class_name('praya-chat-menu-current');
-            item.connect('clicked', () => {
-                settings.chooseModel(name);
-                button.label = settings.effectiveModel;
-                this._hideModelMenu();
-                this.focusInput();
-            });
-            menu.add_child(item);
+        const choices = settings.choices;
+        for (const { provider, providerName, models } of choices) {
+            // The models of each provider that is set up, under its name
+            if (choices.length > 1) {
+                menu.add_child(new St.Label({
+                    text: providerName, style_class: 'praya-chat-menu-heading',
+                }));
+            }
+            for (const name of models) {
+                const item = new St.Button({
+                    label: name,
+                    style_class: 'praya-chat-menu-item',
+                    x_align: Clutter.ActorAlign.FILL,
+                    can_focus: true,
+                });
+                item.get_child().x_align = Clutter.ActorAlign.START;
+                if (provider === settings.provider && name === settings.effectiveModel)
+                    item.add_style_class_name('praya-chat-menu-current');
+                item.connect('clicked', () => {
+                    settings.chooseModel(name, provider);
+                    button.label = settings.effectiveModel;
+                    this._providerLabel.text = settings.providerName;
+                    this._hideModelMenu();
+                    this.focusInput();
+                });
+                menu.add_child(item);
+            }
         }
         // Over the chat, above the name of the model
         const parent = this.get_parent();
@@ -922,18 +949,21 @@ class PrayaChatView extends St.BoxLayout {
         this._updateAttachments();
 
         const bar = new St.BoxLayout({ style_class: 'praya-chat-bar', x_expand: true });
-        bar.add_child(new St.Label({
+        this._providerLabel = new St.Label({
             text: settings.providerName,
             style_class: 'praya-chat-provider',
             y_align: Clutter.ActorAlign.CENTER,
-        }));
-        // The model, with the others of the provider to choose from
+        });
+        bar.add_child(this._providerLabel);
+        // The model, with the others to choose from: those of the provider,
+        // and of the other providers that are set up
+        const canChoose = settings.choices.reduce((n, choice) => n + choice.models.length, 0) > 1;
         const model = new St.Button({
             label: settings.effectiveModel,
             style_class: 'praya-chat-model praya-chat-model-button',
             y_align: Clutter.ActorAlign.CENTER,
-            can_focus: settings.models.length > 1,
-            reactive: settings.models.length > 1,
+            can_focus: canChoose,
+            reactive: canChoose,
             accessible_name: _('Model'),
         });
         model.connect('clicked', () => {
@@ -1240,11 +1270,27 @@ class PrayaChatView extends St.BoxLayout {
     // ------------------------------------------------------------------
     // The conversation
     // ------------------------------------------------------------------
-    _addRow(item) {
+    // @index: where among the messages, at the end when left out
+    _addRow(item, index = -1) {
         const row = column({ style_class: 'praya-chat-row' });
         this._rows.set(item, row);
-        this._messages.add_child(row);
+        if (index < 0)
+            this._messages.add_child(row);
+        else
+            this._messages.insert_child_at_index(row, index);
         this._updateRow(item);
+    }
+
+    // The messages before the first one shown, a page of them
+    _showOlder() {
+        if (!(this._firstShown > 0) || this._grewFrom)
+            return;
+        const { vadjustment } = this._scrollView;
+        const from = olderFrom(this._firstShown);
+        const older = this._session.items.slice(from, this._firstShown);
+        this._firstShown = from;
+        this._grewFrom = { upper: vadjustment.upper, value: vadjustment.value };
+        older.forEach((item, i) => this._addRow(item, i));
     }
 
     _updateRow(item) {

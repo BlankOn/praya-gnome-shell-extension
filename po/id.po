@@ -936,6 +936,9 @@ msgstr "Masukan Suara"
 msgid "Taskbar Options"
 msgstr "Opsi Bilah Tugas"
 
+msgid "Artificial Intelligence Providers"
+msgstr "Penyedia Kecerdasan Buatan"
+
 #~ msgid "Icon size"
 #~ msgstr "Ukuran ikon"
 

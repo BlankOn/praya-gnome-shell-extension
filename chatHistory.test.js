@@ -99,3 +99,20 @@ test('images are kept with a message, and give it a title', async () => {
     assert.deepEqual(record.history[0].images, ['/i/a.png']);
     assert.equal(chatTitle([{ type: 'user', text: 'hi', images: ['/i/a.png'] }]), 'hi');
 });
+
+test('the last messages are shown first, older ones page by page', async () => {
+    const { PAGE, firstShown, olderFrom } = await import('./chatHistory.js');
+    assert.equal(firstShown(0), 0);
+    assert.equal(firstShown(PAGE), 0);
+    assert.equal(firstShown(PAGE + 7), 7);
+    assert.equal(olderFrom(PAGE + 7), 7);
+    assert.equal(olderFrom(7), 0);
+    assert.equal(olderFrom(0), 0);
+});
+
+test('the chat to go on with is the one used last', async () => {
+    const { chatToResume } = await import('./chatHistory.js');
+    assert.equal(chatToResume([{ id: 'new' }, { id: 'old' }]).id, 'new');
+    assert.equal(chatToResume([]), null);
+    assert.equal(chatToResume(undefined), null);
+});

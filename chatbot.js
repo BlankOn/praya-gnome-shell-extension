@@ -34,6 +34,9 @@ import {
     TRANSCRIBE_MODEL,
     TRANSCRIBE_PROVIDER,
     providerSearches,
+    modelChoices,
+    isCustomProvider,
+    canTranscribe,
 } from './chatbotEndpoint.js';
 
 // Give up on a request after this many seconds, so an unreachable custom
@@ -141,13 +144,23 @@ export class ChatbotSettings {
         return PROVIDERS[this._settings.provider]?.models ?? [];
     }
 
-    /** Choose another model of the provider, and keep that. */
-    chooseModel(model) {
+    // What the chat can switch to: {provider, providerName, models} of each
+    // provider that is set up
+    get choices() {
+        return modelChoices(this._settings);
+    }
+
+    /** Choose another model, of this provider or of another one that is set up, and keep that. */
+    chooseModel(model, provider = this._settings.provider) {
         // What the preferences changed meanwhile stays
         this._load();
-        if (!this.models.includes(model))
+        const choice = this.choices.find(other => other.provider === provider);
+        if (!choice?.models.includes(model))
             return;
-        this._settings.model = model;
+        this._settings.provider = provider;
+        // That of a custom provider is kept with its address
+        if (!isCustomProvider(provider))
+            this._settings.model = model;
         this.save();
     }
 
@@ -164,7 +177,7 @@ export class ChatbotSettings {
     // Whether the chat can be spoken to. Off by default: it needs a key of
     // OpenAI, which not everyone has.
     get voiceInput() {
-        return this._settings.voiceInput === true;
+        return this._settings.voiceInput === true && canTranscribe(this._settings);
     }
 
     // The key for the voice input, which is of OpenAI whatever the chat uses

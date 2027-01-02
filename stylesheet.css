@@ -762,6 +762,12 @@
     border: 1px solid rgba(255, 255, 255, 0.18);
 }
 
+.praya-chat-menu-heading {
+    padding: 6px 12px 2px 12px;
+    font-size: 0.85em;
+    color: rgba(255, 255, 255, 0.5);
+}
+
 .praya-chat-menu-item {
     border-radius: 6px;
     padding: 6px 12px;
@@ -939,11 +945,11 @@
 
 .praya-agent-pill-content {
     spacing: 6px;
-    min-height: 24px;
+    min-height: 27px;
     padding: 0 10px;
     border-radius: 14px;
     background-color: rgba(255, 255, 255, 0.15);
-    font-size: 0.9em;
+    font-size: 0.95em;
     font-weight: normal;
     transition: background-color 150ms;
 }
