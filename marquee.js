@@ -26,6 +26,7 @@ class PrayaMarquee extends St.Widget {
         super._init({ clip_to_allocation: true, ...params });
         this._maxChars = maxChars;
         this._steadyWidth = 0;
+        this._maxWidth = Infinity;
         this._readUntil = 0;
 
         this._track = new St.Widget();
@@ -68,6 +69,23 @@ class PrayaMarquee extends St.Widget {
         this.queue_relayout();
     }
 
+    /** Room to ask for at most, whatever the text. */
+    get maxWidth() {
+        return this._maxWidth;
+    }
+
+    set maxWidth(width) {
+        if (width === this._maxWidth)
+            return;
+        this._maxWidth = width;
+        this.queue_relayout();
+    }
+
+    /** Room to ask for if there was no maxWidth. */
+    get wantedWidth() {
+        return Math.max(this._steadyWidth, this.widthOf(this.text));
+    }
+
     /**
      * The room @text would ask for. Do not measure with the label's
      * get_font_description(): GJS frees what it returns, which is still in
@@ -96,7 +114,7 @@ class PrayaMarquee extends St.Widget {
     }
 
     vfunc_get_preferred_width(_forHeight) {
-        return [0, Math.max(this._steadyWidth, this.widthOf(this.text))];
+        return [0, Math.min(this._maxWidth, this.wantedWidth)];
     }
 
     vfunc_get_preferred_height(_forWidth) {

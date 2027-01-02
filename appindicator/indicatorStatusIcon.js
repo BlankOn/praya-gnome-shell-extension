@@ -15,7 +15,6 @@
 // Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 import Clutter from 'gi://Clutter';
-import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
@@ -27,7 +26,6 @@ import * as Panel from 'resource:///org/gnome/shell/ui/panel.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
 import * as AppIndicator from './appIndicator.js';
-import * as PromiseUtils from './promiseUtils.js';
 import * as SettingsManager from './settingsManager.js';
 import * as Util from './util.js';
 import * as DBusMenu from './dbusMenu.js';
@@ -287,6 +285,8 @@ class IndicatorStatusIcon extends BaseStatusIcon {
         Util.connectSmart(this._indicator, 'destroy', this, () => this.destroy());
 
         this.connect('notify::visible', () => this._updateMenu());
+        this.menu.connect('open-state-changed', (_menu, isOpen) =>
+            this._onMenuOpenStateChanged(isOpen));
 
         this._showIfReady();
     }
@@ -408,20 +408,38 @@ class IndicatorStatusIcon extends BaseStatusIcon {
         return Clutter.EVENT_PROPAGATE;
     }
 
-    async _waitForDoubleClick() {
-        const {doubleClickTime} = getClutterSettings();
-        this._waitDoubleClickPromise = new PromiseUtils.TimeoutPromise(
-            doubleClickTime);
+    // Open it right away, as the other menus in the panel. The second click
+    // of a double click then goes to the menu, which closes: see
+    // _onMenuOpenStateChanged().
+    _openMenu(event) {
+        const [x, y] = event.get_coords();
+        this._menuOpened = {x, y, time: GLib.get_monotonic_time()};
+        this.menu.toggle();
 
-        try {
-            await this._waitDoubleClickPromise;
-            this.menu.toggle();
-        } catch (e) {
-            if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                throw e;
-        } finally {
-            delete this._waitDoubleClickPromise;
-        }
+        // GNOME ignores clicks until the menu has faded in, which would lose
+        // the second click of a fast double-click
+        const pointer = this.menu._boxPointer;
+        if (typeof pointer?._muteInput === 'boolean')
+            pointer._muteInput = false; // GNOME 50
+        else if (pointer?._muteInput)
+            pointer._muteInput.enabled = false; // GNOME 51 and later
+    }
+
+    _onMenuOpenStateChanged(isOpen) {
+        if (isOpen || !this._menuOpened)
+            return;
+
+        const opened = this._menuOpened;
+        this._menuOpened = null;
+        const {doubleClickDistance, doubleClickTime} = getClutterSettings();
+        const [x, y] = global.get_pointer();
+        if (GLib.get_monotonic_time() - opened.time > doubleClickTime * 1000 ||
+            Math.abs(x - opened.x) > doubleClickDistance ||
+            Math.abs(y - opened.y) > doubleClickDistance)
+            return;
+
+        this._lastClickTime = -1;
+        this._indicator.open(x, y, global.get_current_time());
     }
 
     vfunc_event(event) {
@@ -432,9 +450,6 @@ class IndicatorStatusIcon extends BaseStatusIcon {
     }
 
     vfunc_button_press_event(event) {
-        if (this._waitDoubleClickPromise)
-            this._waitDoubleClickPromise.cancel();
-
         // if middle mouse button clicked send SecondaryActivate dbus event and do not show appindicator menu
         if (event.get_button() === Clutter.BUTTON_MIDDLE) {
             if (Main.panel.menuManager.activeMenu)
@@ -453,7 +468,7 @@ class IndicatorStatusIcon extends BaseStatusIcon {
             event.get_button() === Clutter.BUTTON_PRIMARY &&
             this.menu.numMenuItems) {
             if (this._indicator.supportsActivation !== false)
-                this._waitForDoubleClick().catch(logError);
+                this._openMenu(event);
             else
                 this.menu.toggle();
         }

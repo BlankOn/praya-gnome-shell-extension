@@ -2,8 +2,9 @@
  *
  * The pill in the panel that shows the AI agent that needs the user
  * most, or each in turn when none does, and the list of all of them
- * (agentExpansion.js). Clicking an agent in the list opens the app it runs in; questions
- * are answered there, never in the panel.
+ * (agentExpansion.js, or agentMenu.js without the notch style). Clicking an
+ * agent in the list opens the app it runs in; questions are answered there,
+ * never in the panel.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -11,6 +12,7 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -18,6 +20,8 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import { _ } from './translations.js';
 import { AgentExpansion } from './agentExpansion.js';
+import { AgentMenu } from './agentMenu.js';
+import { fitPill } from './agentPillLayout.js';
 import { Marquee } from './marquee.js';
 import {
     ASK, ERROR, DONE, RUNNING, STOPPED, visibleAgents, pillAgents, nextAgent, hasEnded,
@@ -35,6 +39,8 @@ const ROTATE_MAX_MS = 20000;
 const MAX_CHARS = 30;
 // One for each agent; +N stands for the rest
 const MAX_ICONS = 8;
+// Less text than this is not worth showing
+const MIN_TEXT_WIDTH = 40;
 // Not when the pointer only passes by
 const HOVER_OPEN_MS = 150;
 const HOVER_CLOSE_MS = 300;
@@ -175,8 +181,9 @@ class PrayaAgentPill extends St.Button {
      * @param {AgentService} service - the agents to show
      * @param {string} iconsDir - folder with the agent-*.svg icons
      * @param {Function} onResized - called when the pill takes more or less room
+     * @param {boolean} notchStyle - whether the top bar grows into the list
      */
-    _init(service, iconsDir, onResized) {
+    _init(service, iconsDir, onResized, notchStyle) {
         // As tall as the panel, so that the room around the pill can be
         // clicked too, up to the edge of the screen. Only the child is drawn.
         super._init({
@@ -190,6 +197,9 @@ class PrayaAgentPill extends St.Button {
         this._onResized = onResized;
         /** Whether pointing at the pill opens the list, without a click. */
         this.hoverActivate = false;
+        /** Width there is for all of the panel's box this is in, in pixels. */
+        this.getRoom = () => Infinity;
+        this._iconCount = MAX_ICONS;
 
         const content = new St.BoxLayout({
             style_class: 'praya-agent-pill-content',
@@ -202,6 +212,7 @@ class PrayaAgentPill extends St.Button {
         }));
         this._icons = new St.BoxLayout({ style_class: 'praya-agent-pill-icons' });
         content.add_child(this._icons);
+        this._content = content;
         this._label = new Marquee({ y_align: Clutter.ActorAlign.CENTER }, MAX_CHARS);
         content.add_child(this._label);
         this._more = new St.Label({
@@ -216,25 +227,107 @@ class PrayaAgentPill extends St.Button {
         this.get_action('StButton click gesture')?.set_recognize_on_press?.(true);
         this.connect('clicked', () => this._onClicked());
 
-        this._menu = new AgentExpansion(this);
         this._menuManager = new PopupMenu.PopupMenuManager(this);
-        this._menuManager.addMenu(this._menu);
-        this._menu.connect('shown-changed', (_menu, open) => this._onMenuToggled(open));
+        this.setNotchStyle(notchStyle);
         this.connect('notify::hover', () => this._onHover());
-        this._menu.actor.connect('notify::hover', () => this._onHover());
 
         service.onChanged = () => this._update();
         this.connect('destroy', () => this._onDestroy());
+        // The others in the same box of the panel may take more or less room
+        this.connect('parent-set', () => this._watchBox());
         this._update();
     }
 
     _onDestroy() {
         this._service.onChanged = null;
         this._destroyed = true;
+        this._box?.disconnectObject(this);
+        if (this._fitLaterId)
+            global.compositor.get_laters().remove(this._fitLaterId);
         this._stopRefresh();
         this._stopRotation();
         this._stopHover();
         this._menu.destroy();
+    }
+
+    _watchBox() {
+        this._box?.disconnectObject(this);
+        this._box = this.get_parent();
+        this._box?.connectObject('notify::allocation', () => this._onBoxResized(), this);
+        this.queueFit();
+    }
+
+    // It can only be fitted in the next frame. Until then it is moved out of the
+    // notch, over its neighbour.
+    _onBoxResized() {
+        const over = Math.max(0, this._box.get_allocation_box().get_width() - this.getRoom());
+        this.translation_x = this.get_text_direction() === Clutter.TextDirection.RTL
+            ? -over : over;
+        this.queueFit();
+    }
+
+    /** Call when there may be more or less room. */
+    queueFit() {
+        // Not while the panel is being laid out
+        this._fitLaterId ||= global.compositor.get_laters().add(
+            Meta.LaterType.BEFORE_REDRAW, () => {
+                this._fitLaterId = 0;
+                if (this.visible && this.fit())
+                    this._onResized();
+                return GLib.SOURCE_REMOVE;
+            });
+    }
+
+    /**
+     * Show as much as there is room for.
+     *
+     * @returns {boolean} whether that is more or less than before
+     */
+    fit() {
+        // The sizes are only known on the stage
+        if (!this._box || !this.get_stage())
+            return false;
+        const widthOf = actor => actor.get_preferred_width(-1)[1];
+        const gap = this._content.get_theme_node().get_length('spacing');
+        const iconGap = this._icons.get_theme_node().get_length('spacing');
+        const own = widthOf(this);
+        const more = widthOf(this._more) + gap;
+        const count = visibleAgents(this._service.agents).length;
+        const { icons, text } = fitPill({
+            available: this.getRoom() - (widthOf(this._box) - own),
+            base: own - widthOf(this._icons) -
+                (this._label.visible ? widthOf(this._label) + gap : 0) -
+                (this._more.visible ? more : 0),
+            icon: ICON_SIZE * St.ThemeContext.get_for_stage(global.stage).scale_factor,
+            iconGap, more, gap,
+            text: this._label.wantedWidth,
+            minText: MIN_TEXT_WIDTH,
+            count,
+            maxIcons: MAX_ICONS,
+        });
+        if (icons === this._iconCount && this._label.visible === text > 0 &&
+            this._label.maxWidth === text)
+            return false;
+        this._label.maxWidth = text;
+        this._label.visible = text > 0;
+        if (icons !== this._iconCount) {
+            this._iconCount = icons;
+            this._updateIcons(visibleAgents(this._service.agents));
+        }
+        return true;
+    }
+
+    /** @param {boolean} notchStyle - or else the list is a regular menu */
+    setNotchStyle(notchStyle) {
+        if (this._menu && this._notchStyle === notchStyle)
+            return;
+        this._stopHover();
+        this._menu?.destroy();
+        this._notchStyle = notchStyle;
+        this._menu = notchStyle ? new AgentExpansion(this) : new AgentMenu(this);
+        this._menuManager.addMenu(this._menu);
+        this._menu.connect('shown-changed', (_menu, open) => this._onMenuToggled(open));
+        this._menu.actor.connect('notify::hover', () => this._onHover());
     }
 
     // Open the list while the pointer is on the pill or the list. Not as a
@@ -317,6 +410,7 @@ class PrayaAgentPill extends St.Button {
             this._startRotation();
 
         this.show();
+        this.fit();
         this._onResized();
     }
 
@@ -324,7 +418,8 @@ class PrayaAgentPill extends St.Button {
     // are removed from it. Icons that stay are kept, or their spinning would start over.
     _updateIcons(agents) {
         const old = new Map(this._icons.get_children().map(icon => [icon.agentId, icon]));
-        agents.slice(0, MAX_ICONS).forEach((agent, i) => {
+        const shown = Math.min(this._iconCount, MAX_ICONS);
+        agents.slice(0, shown).forEach((agent, i) => {
             let icon = old.get(agent.id);
             old.delete(agent.id);
             if (icon) {
@@ -338,8 +433,8 @@ class PrayaAgentPill extends St.Button {
         });
         for (const icon of old.values())
             icon.destroy();
-        this._more.visible = agents.length > MAX_ICONS;
-        this._more.text = `+${agents.length - MAX_ICONS}`;
+        this._more.visible = shown > 0 && agents.length > shown;
+        this._more.text = `+${Math.max(1, agents.length - shown)}`;
     }
 
     _startRotation(ms = ROTATE_MS, waited = 0) {
@@ -413,7 +508,7 @@ class PrayaAgentPill extends St.Button {
     _onMenuToggled(open) {
         this._stopRefresh();
         // The pill melts into the expanded bar
-        if (open)
+        if (open && this._notchStyle)
             this.add_style_pseudo_class('expanded');
         else
             this.remove_style_pseudo_class('expanded');

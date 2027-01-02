@@ -11,6 +11,7 @@ applies changes live.
 """
 import json
 import os
+import re
 import sys
 import tempfile
 import locale
@@ -144,10 +145,23 @@ SEARCH_ENGINE_LABELS = {
     'custom': _('Custom'),
 }
 
-# Panel height, in percent of the shell theme's own height. Keep in sync with
+# Panel height, in pixels more or less than normal. Keep in sync with
 # panelHeight.js (see test_praya_preferences.py for the consistency check).
-PANEL_HEIGHT_MIN = 100
-PANEL_HEIGHT_MAX = 200
+PANEL_HEIGHT_ADJUST_MIN = -20
+PANEL_HEIGHT_ADJUST_MAX = 20
+
+# Macbook Settings: how many pixels may be added to or taken from what was found.
+# Keep in sync with notch.js (see test_praya_preferences.py).
+NOTCH_ADJUSTMENTS = {
+    'notchWidthAdjust': 10,
+    'panelCornerAdjust': 5,
+    'notchTopCornerAdjust': 5,
+    'notchBottomCornerAdjust': 5,
+}
+
+# The same for the space beside a floating panel. Keep in sync with panelHeight.js.
+PANEL_MARGIN_ADJUST_MIN = -4
+PANEL_MARGIN_ADJUST_MAX = 10
 
 DEFAULT_SERVICES_CONFIG = {
     'ai': False,
@@ -160,11 +174,14 @@ DEFAULT_SERVICES_CONFIG = {
     'calendarHoverActivate': False,
     'quickAccessHoverActivate': False,
     'agentsHoverActivate': False,
+    'nextGenPreview': False,
     'floatingPanel': True,
     'panelPosition': 'top',
     'panelOpacity': 100,
-    'panelHeight': PANEL_HEIGHT_MIN,
+    'panelHeightAdjust': 0,
     'taskbarAvoidNotch': False,
+    **dict.fromkeys(NOTCH_ADJUSTMENTS, 0),
+    'panelMarginAdjust': 0,
     'appIndicators': True,
     'appIndicatorLimit': 0,
     'showDesktopButton': True,
@@ -188,6 +205,37 @@ DEFAULT_CHATBOT_CONFIG = {
     # Base URL and model of each custom provider, keyed by provider.
     'customEndpoints': {},
 }
+
+# Where the model of the computer is, as in fastfetch: from the firmware, or from
+# the device tree when that only has a code such as Mac14,2.
+MODEL_PATHS = (
+    '/sys/devices/virtual/dmi/id/product_name',
+    '/sys/firmware/devicetree/base/model',
+)
+
+
+def _is_macbook(paths=MODEL_PATHS):
+    """Whether this is a MacBook Pro or Air."""
+    for path in paths:
+        try:
+            with open(path, 'rb') as f:
+                model = f.read().decode('utf-8', 'replace').strip('\0\n ')
+        except OSError:
+            continue
+        # "MacBookPro16,1", "MacBook Air (13-inch, M4)", "Apple MacBook Air (...)"
+        if re.match(r'(Apple )?MacBook ?(Pro|Air)', model):
+            return True
+    return False
+
+
+def _migrate_panel_height(config):
+    """Turn the percentage of before (of GNOME's 32px) into pixels."""
+    percent = config.pop('panelHeight', None)
+    if isinstance(percent, (int, float)) and not config.get('panelHeightAdjust'):
+        config['panelHeightAdjust'] = max(
+            0, min(PANEL_HEIGHT_ADJUST_MAX, round(32 * (percent - 100) / 100)))
+    return config
+
 
 # Hosts that never leave the machine, so plain http:// is fine for them.
 _LOCAL_HOSTS = ('localhost', '127.0.0.1', '::1')
@@ -325,10 +373,13 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
             title=_('Praya Preferences'),
             **kwargs,
         )
-        self.set_default_size(520, 680)
+        # The tabs move to the bottom when they do not fit at the top
+        is_macbook = _is_macbook()
+        self.set_default_size(820 if is_macbook else 520, 680)
         self.set_search_enabled(False)
 
-        self._services = _load_json(SERVICES_CONFIG_PATH, DEFAULT_SERVICES_CONFIG)
+        self._services = _migrate_panel_height(
+            _load_json(SERVICES_CONFIG_PATH, DEFAULT_SERVICES_CONFIG))
         self._chatbot = _migrate_chatbot_config(
             _load_json(CHATBOT_CONFIG_PATH, DEFAULT_CHATBOT_CONFIG))
         self._apikey_loading = False
@@ -343,6 +394,10 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
             self._dbus = None
 
         self._build_panel_page()
+        self._notch_row = None
+        self._notch_adjust_rows = {}
+        if is_macbook:
+            self._build_macbook_page()
         self._build_services_page()
         self._build_about_page()
 
@@ -393,16 +448,6 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._position_row.set_selected(0 if self._services.get('panelPosition', 'top') == 'top' else 1)
         self._position_row.connect('notify::selected', self._on_position_changed)
         panel_group.add(self._position_row)
-
-        # Taskbar around the notch
-        self._notch_row = Adw.SwitchRow(
-            title=_('Split the taskbar around the notch'),
-            subtitle=_('For MacBooks with a camera notch, when the panel is at the top.'),
-        )
-        self._notch_row.set_active(self._services.get('taskbarAvoidNotch', False))
-        self._notch_row.set_sensitive(self._services.get('panelPosition', 'top') == 'top')
-        self._notch_row.connect('notify::active', self._on_notch_changed)
-        panel_group.add(self._notch_row)
 
         self._indicators_row = Adw.SwitchRow(
             title=_('Show app indicators'),
@@ -457,15 +502,15 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         # Panel height
         self._height_row = Adw.SpinRow(
             title=_('Panel height'),
-            subtitle=_('Height of the panel, from 100% (normal) to 200%.'),
+            subtitle=_('Pixels more or less than normal.'),
         )
         self._height_row.set_digits(0)
         self._height_row.set_adjustment(Gtk.Adjustment(
-            value=float(self._services.get('panelHeight', PANEL_HEIGHT_MIN)),
-            lower=PANEL_HEIGHT_MIN,
-            upper=PANEL_HEIGHT_MAX,
-            step_increment=5,
-            page_increment=10,
+            value=float(self._services.get('panelHeightAdjust', 0)),
+            lower=PANEL_HEIGHT_ADJUST_MIN,
+            upper=PANEL_HEIGHT_ADJUST_MAX,
+            step_increment=1,
+            page_increment=5,
         ))
         self._height_row.connect('notify::value', self._on_height_changed)
         panel_group.add(self._height_row)
@@ -554,6 +599,14 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         perf_group.add(self._lowspec_row)
 
         page.add(perf_group)
+
+        # -- Next generation look, not finished yet --
+        next_gen_group = Adw.PreferencesGroup()
+        self._next_gen_row = Adw.SwitchRow(title=_('Next Gen Praya Preview'))
+        self._next_gen_row.set_active(self._services.get('nextGenPreview', False))
+        self._next_gen_row.connect('notify::active', self._on_next_gen_changed)
+        next_gen_group.add(self._next_gen_row)
+        page.add(next_gen_group)
 
         self.add(page)
 
@@ -749,7 +802,49 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._save_services()
 
     # ==================================================================
-    # Page 2: Services
+    # Page 2: Macbook Settings
+    # ==================================================================
+    def _build_macbook_page(self):
+        page = Adw.PreferencesPage(
+            title=_('Macbook Settings'),
+            icon_name='computer-symbolic',
+        )
+
+        split_group = Adw.PreferencesGroup()
+        self._notch_row = Adw.SwitchRow(title=_('Split the taskbar around the notch'))
+        self._notch_row.set_active(self._services.get('taskbarAvoidNotch', False))
+        self._notch_row.connect('notify::active', self._on_notch_changed)
+        split_group.add(self._notch_row)
+        page.add(split_group)
+
+        adjust_group = Adw.PreferencesGroup(title=_('Adjust in pixels'))
+        for key, title in (
+            ('notchWidthAdjust', _('Notch width')),
+            ('panelMarginAdjust', _('Left and right margins of the panel')),
+            ('panelCornerAdjust', _('Rounded corners of the panel')),
+            ('notchTopCornerAdjust', _('Top corners around the notch')),
+            ('notchBottomCornerAdjust', _('Bottom corners around the notch')),
+        ):
+            if key == 'panelMarginAdjust':
+                lower, upper = PANEL_MARGIN_ADJUST_MIN, PANEL_MARGIN_ADJUST_MAX
+            else:
+                lower, upper = -NOTCH_ADJUSTMENTS[key], NOTCH_ADJUSTMENTS[key]
+            # Half of the width goes to either side, in whole pixels
+            step = 2 if key == 'notchWidthAdjust' else 1
+            row = Adw.SpinRow(title=title, digits=0, snap_to_ticks=True)
+            row.set_adjustment(Gtk.Adjustment(
+                value=max(lower, min(upper, self._services.get(key, 0))),
+                lower=lower, upper=upper, step_increment=step, page_increment=step))
+            row.connect('notify::value', self._on_notch_adjust_changed, key)
+            adjust_group.add(row)
+            self._notch_adjust_rows[key] = row
+        page.add(adjust_group)
+
+        self._update_macbook_sensitivity()
+        self.add(page)
+
+    # ==================================================================
+    # Page 3: Services
     # ==================================================================
     def _build_services_page(self):
         page = Adw.PreferencesPage(
@@ -881,7 +976,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self.add(page)
 
     # ==================================================================
-    # Page 3: About Praya
+    # Page 4: About Praya
     # ==================================================================
     def _build_about_page(self):
         page = Adw.PreferencesPage(
@@ -976,12 +1071,31 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
     def _on_position_changed(self, row, _pspec):
         val = 'top' if row.get_selected() == 0 else 'bottom'
         self._services['panelPosition'] = val
-        self._notch_row.set_sensitive(val == 'top')
+        self._update_macbook_sensitivity()
         self._save_services()
 
     def _on_notch_changed(self, row, _pspec):
         self._services['taskbarAvoidNotch'] = row.get_active()
+        self._update_macbook_sensitivity()
         self._save_services()
+
+    def _on_notch_adjust_changed(self, row, _pspec, key):
+        self._services[key] = int(row.get_value())
+        self._save_services()
+
+    def _update_macbook_sensitivity(self):
+        if self._notch_row is None:
+            return
+        on_top = self._services.get('panelPosition', 'top') == 'top'
+        split = on_top and self._services.get('taskbarAvoidNotch', False)
+        self._notch_row.set_sensitive(on_top)
+        # Only a floating panel has margins and corners
+        floating = self._services.get('floatingPanel', True)
+        for key, row in self._notch_adjust_rows.items():
+            if key == 'panelMarginAdjust':
+                row.set_sensitive(floating)
+            else:
+                row.set_sensitive(split and (key == 'notchWidthAdjust' or floating))
 
     def _on_indicators_changed(self, row, _pspec):
         self._services['appIndicators'] = row.get_active()
@@ -998,6 +1112,10 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._hover_rows['showDesktopHoverActivate'].set_sensitive(row.get_active())
         self._save_services()
 
+    def _on_next_gen_changed(self, row, _pspec):
+        self._services['nextGenPreview'] = row.get_active()
+        self._save_services()
+
     def _on_previews_changed(self, row, _pspec):
         self._services['workspacePreviews'] = row.get_active()
         self._save_services()
@@ -1008,10 +1126,11 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
 
     def _on_floating_changed(self, row, _pspec):
         self._services['floatingPanel'] = row.get_active()
+        self._update_macbook_sensitivity()
         self._save_services()
 
     def _on_height_changed(self, row, _pspec):
-        self._services['panelHeight'] = int(row.get_value())
+        self._services['panelHeightAdjust'] = int(row.get_value())
         self._save_services()
 
     def _on_opacity_changed(self, row, _pspec):

@@ -49,6 +49,8 @@ import {
     FAVOURITES_FILE
 } from './constants.js';
 import { panelStateForProgress } from './overviewLayout.js';
+import { MenuNotch, notchGeometry } from './menuNotch.js';
+import { menuHeights } from './menuLayout.js';
 import { resolveSearchUrl } from './searchEngine.js';
 
 export const PrayaIndicator = GObject.registerClass(
@@ -71,6 +73,10 @@ class PrayaIndicator extends PanelMenu.Button {
         this._overviewPinned = false;
         this._overviewHideRequested = false;
         this._panel = null;
+        // Whether it grows out of the top bar, and what makes the one that is
+        // open do so
+        this._notchStyle = false;
+        this._notch = null;
         this._hoverZone = null;
         this._navigationStack = [];
         this._isAnimating = false;
@@ -828,6 +834,7 @@ class PrayaIndicator extends PanelMenu.Button {
         let wasOpen = this._panelVisible;
         if (this._panel)
             this._panel.remove_all_transitions();
+        this._notch?.stop();
         this._isPanelTransitioning = false;
         if (wasOpen)
             this._hidePanel({ immediate: true });
@@ -843,6 +850,10 @@ class PrayaIndicator extends PanelMenu.Button {
 
         if (progress >= 1)
             this._overviewPinned = false;
+        if (this._notch) {
+            this._notch.setProgress(this._overviewPinned ? 1 : progress);
+            return;
+        }
         let { x, opacity } = panelStateForProgress(
             this._overviewPinned ? 1 : progress,
             this._currentMonitor.x + MARGIN_LEFT,
@@ -862,7 +873,7 @@ class PrayaIndicator extends PanelMenu.Button {
 
     // Width the panel takes from the monitor's left edge, with its margins.
     getOverviewPanelExtent() {
-        return this._panel ? this._panel.width + MARGIN_LEFT * 2 : 0;
+        return this._panel ? this._panel.width + this._marginsX : 0;
     }
 
     endOverviewPanel() {
@@ -898,6 +909,7 @@ class PrayaIndicator extends PanelMenu.Button {
             this._hoverZone = null;
         }
 
+        this._removeNotch();
         if (this._panel) {
             try {
                 Main.layoutManager.removeChrome(this._panel);
@@ -926,6 +938,14 @@ class PrayaIndicator extends PanelMenu.Button {
 
         let effectiveWidth = this._getEffectivePanelWidth();
 
+        let notch = this._notchStyle ? notchGeometry(monitor) : null;
+        if (notch)
+            availableHeight = notch.height;
+        this._availableHeight = availableHeight;
+        this._notchGeometry = notch;
+        this._marginLeft = notch ? notch.x - monitor.x : MARGIN_LEFT;
+        this._marginsX = this._marginLeft + (notch ? notch.right : MARGIN_LEFT);
+
         // Create invisible hover zone that includes margins
         // Position relative to the current monitor's coordinates
         let hoverZoneY = isBottomBar ? monitor.y : monitor.y + panelHeight;
@@ -934,19 +954,21 @@ class PrayaIndicator extends PanelMenu.Button {
             track_hover: true,
             x: monitor.x,
             y: hoverZoneY,
-            width: effectiveWidth + MARGIN_LEFT * 2,
+            width: effectiveWidth + this._marginsX,
             height: availableHeight + MARGIN_TOP + bottomMargin,
         });
 
         // Create the main panel container - position depends on bar location
         // Position relative to the current monitor's coordinates
         let panelY = isBottomBar ? monitor.y + MARGIN_TOP : monitor.y + panelHeight + MARGIN_TOP;
+        if (notch)
+            panelY = notch.y;
         this._panel = new St.BoxLayout({
-            style_class: 'praya-panel',
+            style_class: notch ? 'praya-panel praya-panel-notch' : 'praya-panel',
             orientation: Clutter.Orientation.VERTICAL,
             reactive: true,
             track_hover: true,
-            x: monitor.x + MARGIN_LEFT,
+            x: monitor.x + this._marginLeft,
             y: panelY,
             width: effectiveWidth,
             height: availableHeight,
@@ -995,14 +1017,16 @@ class PrayaIndicator extends PanelMenu.Button {
 
         // Start with opacity 0 and off-screen to the left for slide-in animation
         this._panel.opacity = 0;
-        this._panel.x = monitor.x + MARGIN_LEFT - effectiveWidth;
+        if (!notch) {
+            this._panel.x = monitor.x + MARGIN_LEFT - effectiveWidth;
 
-        // The slide starts left of the monitor's edge; clip whatever lies
-        // past that edge so it never bleeds onto a monitor placed to the left.
-        this._panel.connect('notify::x', () => this._clipPanelToMonitor());
-        this._panel.connect('notify::width', () => this._clipPanelToMonitor());
-        this._panel.connect('notify::height', () => this._clipPanelToMonitor());
-        this._clipPanelToMonitor();
+            // The slide starts left of the monitor's edge; clip whatever lies
+            // past that edge so it never bleeds onto a monitor placed to the left.
+            this._panel.connect('notify::x', () => this._clipPanelToMonitor());
+            this._panel.connect('notify::width', () => this._clipPanelToMonitor());
+            this._panel.connect('notify::height', () => this._clipPanelToMonitor());
+            this._clipPanelToMonitor();
+        }
 
         // The overview has a keyboard grab of its own.
         this._followsOverview = followOverview;
@@ -1014,11 +1038,23 @@ class PrayaIndicator extends PanelMenu.Button {
         this._stackBelowKeyboard(this._hoverZone);
         this._stackBelowKeyboard(this._panel);
         this._panelVisible = true;
+        if (notch) {
+            this._notch = new MenuNotch(this._panel, this, monitor, notch);
+            this._fitPanelHeight(false);
+        }
 
         // Fade in + slide to right animation
         if (followOverview) {
             // Moved by setOverviewPanelProgress() instead
             this._isPanelTransitioning = false;
+        } else if (this._notch) {
+            // Can be typed in, and closed again, while it opens
+            this._isPanelTransitioning = false;
+            this._notch.open();
+            if (this._isChatbotMode && this._chatbotPanel)
+                this._chatbotPanel.focusInput();
+            else
+                this._searchEntry?.grab_key_focus();
         } else {
             this._panel.ease({
                 opacity: 255,
@@ -1136,10 +1172,12 @@ class PrayaIndicator extends PanelMenu.Button {
                 // Account for monitor offset for multi-monitor setups
                 let monitor = this._currentMonitor;
                 let currentPanelWidth = this._panel ? this._panel.width : PANEL_WIDTH;
-                let panelLeft = monitor.x + MARGIN_LEFT;
+                let panelLeft = monitor.x + this._marginLeft;
                 let panelRight = panelLeft + currentPanelWidth;
                 let isBottomBar = this._servicesConfig.panelPosition === 'bottom';
                 let panelTop = isBottomBar ? monitor.y + MARGIN_TOP : monitor.y + Main.panel.height + MARGIN_TOP;
+                if (this._notch)
+                    panelTop = this._panel.get_transformed_position()[1];
                 let panelBottom = panelTop + this._panel.height;
 
                 if (x < panelLeft || x > panelRight || y < panelTop || y > panelBottom) {
@@ -1167,6 +1205,93 @@ class PrayaIndicator extends PanelMenu.Button {
 
         // Create the menu button hover area
         this._setupMenuButtonHoverArea();
+    }
+
+    _removeNotch() {
+        this._notch?.destroy();
+        this._notch = null;
+        this._fitProgress?.remove_transition('value');
+        this._fitProgress = null;
+    }
+
+    /** @param {boolean} enabled - whether the menu grows out of the top bar */
+    setNotchStyle(enabled) {
+        if (this._notchStyle === enabled)
+            return;
+        this._notchStyle = enabled;
+        // Built anew the next time it opens
+        if (this._panelVisible)
+            this._hidePanel({ immediate: true });
+    }
+
+    // In the notch style the panel is only as tall as what is in it. Call when
+    // that has changed.
+    _fitPanelHeight(animate = true, searching = this._isSearchActive) {
+        if (!this._notch || !this._panel)
+            return;
+
+        let { powerOptionsBox } = this._bottomSectionItems;
+        // `height` has the margins in it until it is first laid out
+        let from = {
+            total: Math.round(this._panel.height),
+            options: Math.round(powerOptionsBox.natural_height),
+        };
+        let to = {
+            total: this._availableHeight,
+            options: powerOptionsBox._expanded ? powerOptionsBox._targetHeight : 0,
+        };
+        // Header and bottom without the power options; not shown in the chat
+        let rest = null;
+        if (!this._isChatbotMode) {
+            let content = this._slidingContainer.get_last_child();
+            let scrollView = content instanceof St.ScrollView
+                ? content : content?.get_first_child();
+            let width = this._getEffectivePanelWidth();
+            let natural = actor => actor.get_preferred_height(width)[1];
+            let bottom = Math.ceil(natural(this._bottomSection) - from.options);
+            rest = HEADER_HEIGHT + bottom;
+            let heights = menuHeights({
+                max: this._availableHeight,
+                header: HEADER_HEIGHT,
+                content: scrollView?.child ? natural(scrollView.child) : 0,
+                bottom: bottom + to.options,
+                // Results come and go with each key: only grow meanwhile
+                atLeast: searching ? this._panelTargetHeight : 0,
+            });
+            to.total = heights.total;
+            content?.set_size(width, heights.content);
+        }
+        this._panelTargetHeight = to.total;
+
+        // All of it in one animation and in whole pixels: the parts shake when
+        // each has its own
+        this._fitStep = progress => {
+            let at = key => Math.round(from[key] + (to[key] - from[key]) * progress);
+            let total = at('total');
+            let options = at('options');
+            this._panel.height = total;
+            powerOptionsBox.height = options;
+            if (rest !== null)
+                this._slidingContainer.height = Math.max(0, total - rest - options);
+        };
+        if (!this._fitProgress) {
+            this._fitProgress = new St.Adjustment({ actor: this._panel, lower: 0, upper: 1 });
+            this._fitProgress.connect('notify::value', ({ value }) => this._fitStep(value));
+        }
+        this._fitProgress.remove_transition('value');
+        this._fitProgress.value = 0;
+        this._fitProgress.ease(1, {
+            duration: animate ? ANIMATION_DURATION : 0,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+
+        // Where the pointer keeps it open
+        if (this._hoverZone) {
+            let { y, up } = this._notchGeometry;
+            this._hoverZone.height = to.total + MARGIN_BOTTOM;
+            this._hoverZone.y = up
+                ? y + this._availableHeight - to.total - MARGIN_BOTTOM : y;
+        }
     }
 
     // Clip the panel at the left edge of its monitor (in panel-local
@@ -1435,6 +1560,7 @@ class PrayaIndicator extends PanelMenu.Button {
                 this._hoverZone.destroy();
                 this._hoverZone = null;
             }
+            this._removeNotch();
             if (this._panel) {
                 try {
                     Main.layoutManager.removeChrome(this._panel);
@@ -1454,6 +1580,11 @@ class PrayaIndicator extends PanelMenu.Button {
             return;
         }
 
+        if (this._notch) {
+            this._notch.close(onHidden);
+            return;
+        }
+
         // Fade out + slide to left animation
         this._panel.ease({
             opacity: 0,
@@ -1469,6 +1600,8 @@ class PrayaIndicator extends PanelMenu.Button {
             style_class: 'praya-scroll',
             hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            // It comes and goes with the height, and would move the rows
+            overlay_scrollbars: this._notchStyle,
             x_expand: true,
             y_expand: true,
         });
@@ -1835,6 +1968,7 @@ class PrayaIndicator extends PanelMenu.Button {
         newContent.set_position(direction === 'forward' ? panelWidth : -panelWidth, 0);
         newContent.set_size(panelWidth, containerHeight);
         this._slidingContainer.add_child(newContent);
+        this._fitPanelHeight();
 
         // Animate current content out
         if (currentContent) {
@@ -1878,6 +2012,8 @@ class PrayaIndicator extends PanelMenu.Button {
             style_class: 'praya-scroll',
             hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            // It comes and goes with the height, and would move the rows
+            overlay_scrollbars: this._notchStyle,
             x_expand: true,
             y_expand: true,
         });
@@ -2056,6 +2192,7 @@ class PrayaIndicator extends PanelMenu.Button {
             contentContainer.set_position(0, 0);
             contentContainer.set_size(this._getEffectivePanelWidth(), containerHeight);
             this._slidingContainer.add_child(contentContainer);
+            this._fitPanelHeight();
         }
     }
 
@@ -2556,6 +2693,8 @@ class PrayaIndicator extends PanelMenu.Button {
             style_class: 'praya-scroll',
             hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            // It comes and goes with the height, and would move the rows
+            overlay_scrollbars: this._notchStyle,
             x_expand: true,
             y_expand: true,
         });
@@ -2636,6 +2775,7 @@ class PrayaIndicator extends PanelMenu.Button {
         this._slidingContainer.destroy_all_children();
         scrollView.set_position(0, 0);
         this._slidingContainer.add_child(scrollView);
+        this._fitPanelHeight();
 
         // Register the application results now so keyboard navigation works
         // while the providers are still answering.
@@ -2666,6 +2806,9 @@ class PrayaIndicator extends PanelMenu.Button {
         // The debounce may have been released because a newer search started.
         if (seq !== this._searchSeq || cancellable.is_cancelled())
             return;
+
+        // Typing has stopped: no blank space while the providers answer
+        this._fitPanelHeight(true, false);
 
         // Query GNOME Shell's search providers. Results are streamed: each
         // provider's section is rendered as soon as it answers, so one slow
@@ -2716,6 +2859,7 @@ class PrayaIndicator extends PanelMenu.Button {
 
             // Make the freshly added rows available to keyboard navigation.
             this._registerMenuItems(navItems, scrollView);
+            this._fitPanelHeight();
         };
 
         try {
@@ -2772,6 +2916,9 @@ class PrayaIndicator extends PanelMenu.Button {
 
         // Register menu items for keyboard navigation
         this._registerMenuItems(navItems, scrollView);
+
+        // All results are in
+        this._fitPanelHeight(true, false);
     }
 
     // A result row that hands the query to the user's browser / search engine.
@@ -3431,13 +3578,15 @@ class PrayaIndicator extends PanelMenu.Button {
             let arrow = powerItem.get_last_child();
             if (powerOptionsBox._expanded) {
                 // Collapse with animation
-                powerOptionsBox.ease({
-                    height: 0,
-                    duration: ANIMATION_DURATION,
-                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                });
+                if (!this._notch) {
+                    powerOptionsBox.ease({
+                        height: 0,
+                        duration: ANIMATION_DURATION,
+                        mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                    });
+                }
                 // Expand sliding container
-                if (this._slidingContainer) {
+                if (this._slidingContainer && !this._notch) {
                     this._slidingContainer.ease({
                         height: this._slidingContainer.height + this._powerOptionsHeight,
                         duration: ANIMATION_DURATION,
@@ -3448,13 +3597,15 @@ class PrayaIndicator extends PanelMenu.Button {
                 powerOptionsBox._expanded = false;
             } else {
                 // Expand with animation
-                powerOptionsBox.ease({
-                    height: powerOptionsBox._targetHeight,
-                    duration: ANIMATION_DURATION,
-                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                });
+                if (!this._notch) {
+                    powerOptionsBox.ease({
+                        height: powerOptionsBox._targetHeight,
+                        duration: ANIMATION_DURATION,
+                        mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                    });
+                }
                 // Shrink sliding container to make room
-                if (this._slidingContainer) {
+                if (this._slidingContainer && !this._notch) {
                     this._slidingContainer.ease({
                         height: this._slidingContainer.height - this._powerOptionsHeight,
                         duration: ANIMATION_DURATION,
@@ -3464,6 +3615,7 @@ class PrayaIndicator extends PanelMenu.Button {
                 arrow.icon_name = 'go-down-symbolic';
                 powerOptionsBox._expanded = true;
             }
+            this._fitPanelHeight();
 
             // Suspend/Restart/Power Off are only reachable by keyboard while
             // the submenu is open.
@@ -3759,12 +3911,7 @@ class PrayaIndicator extends PanelMenu.Button {
         }
 
         // Get available height for chatbot panel
-        // Use stored monitor from when panel was opened
-        let monitor = this._currentMonitor || Main.layoutManager.primaryMonitor;
-        let panelHeight = Main.panel.height;
-        let isBottomBar = this._servicesConfig.panelPosition === 'bottom';
-        let bottomMargin = isBottomBar ? MARGIN_BOTTOM_BAR : MARGIN_BOTTOM;
-        let availableHeight = monitor.height - panelHeight - MARGIN_TOP - bottomMargin;
+        let availableHeight = this._availableHeight;
 
         // Create chatbot panel with calculated height
         this._chatbotPanel = new PrayaChatbotPanel(this._chatbotSettings, () => {
@@ -3785,11 +3932,13 @@ class PrayaIndicator extends PanelMenu.Button {
         // Update hover zone width
         if (this._hoverZone) {
             this._hoverZone.ease({
-                width: CHATBOT_PANEL_WIDTH + MARGIN_LEFT * 2,
+                width: CHATBOT_PANEL_WIDTH + this._marginsX,
                 duration: chatbotAnimationDuration,
                 mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
             });
         }
+
+        this._fitPanelHeight();
 
         // Add chatbot panel directly to main panel (after header, which is hidden)
         this._chatbotPanel.set_width(CHATBOT_PANEL_WIDTH);
@@ -3824,12 +3973,7 @@ class PrayaIndicator extends PanelMenu.Button {
         }
 
         // Get available height for chatbot panel
-        // Use stored monitor from when panel was opened
-        let monitor = this._currentMonitor || Main.layoutManager.primaryMonitor;
-        let panelHeight = Main.panel.height;
-        let isBottomBar = this._servicesConfig.panelPosition === 'bottom';
-        let bottomMargin = isBottomBar ? MARGIN_BOTTOM_BAR : MARGIN_BOTTOM;
-        let availableHeight = monitor.height - panelHeight - MARGIN_TOP - bottomMargin;
+        let availableHeight = this._availableHeight;
 
         // Create chatbot panel with calculated height
         this._chatbotPanel = new PrayaChatbotPanel(this._chatbotSettings, () => {
@@ -3839,7 +3983,7 @@ class PrayaIndicator extends PanelMenu.Button {
         // Set panel width immediately (no animation on restore)
         this._panel.width = CHATBOT_PANEL_WIDTH;
         if (this._hoverZone) {
-            this._hoverZone.width = CHATBOT_PANEL_WIDTH + MARGIN_LEFT * 2;
+            this._hoverZone.width = CHATBOT_PANEL_WIDTH + this._marginsX;
         }
 
         // Add chatbot panel directly to main panel
@@ -3876,12 +4020,7 @@ class PrayaIndicator extends PanelMenu.Button {
         }
 
         // Get available height
-        // Use stored monitor from when panel was opened
-        let monitor = this._currentMonitor || Main.layoutManager.primaryMonitor;
-        let panelHeight = Main.panel.height;
-        let isBottomBar = this._servicesConfig.panelPosition === 'bottom';
-        let bottomMargin = isBottomBar ? MARGIN_BOTTOM_BAR : MARGIN_BOTTOM;
-        let availableHeight = monitor.height - panelHeight - MARGIN_TOP - bottomMargin;
+        let availableHeight = this._availableHeight;
 
         let effectiveWidth = this._getEffectivePanelWidth();
 
@@ -3895,7 +4034,7 @@ class PrayaIndicator extends PanelMenu.Button {
         // Update hover zone width
         if (this._hoverZone) {
             this._hoverZone.ease({
-                width: effectiveWidth + MARGIN_LEFT * 2,
+                width: effectiveWidth + this._marginsX,
                 duration: ANIMATION_DURATION,
                 mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             });
@@ -3973,6 +4112,11 @@ class PrayaIndicator extends PanelMenu.Button {
     // Apply alpha to panel backgrounds only, never to text or icons.
     _applyPanelBackgroundOpacity() {
         if (!this._panel) return;
+        // The notch has the background of the top bar
+        if (this._panel.has_style_class_name('praya-panel-notch')) {
+            this._notch?.redraw();
+            return;
+        }
         let alpha = this._getPanelAlpha();
         let targets = [
             [this._panel, '45, 45, 45'],

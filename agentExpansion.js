@@ -14,10 +14,11 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-import { expansionRect, growsUp } from './agentExpansionLayout.js';
+import { expansionRect, growsUp, joinPanelEnds, withFlares } from './agentExpansionLayout.js';
 import {
-    FLARE, animateClose, animateOpen, contentOpacity, createProgress, drawNotch,
+    FLARE, animateClose, animateOpen, contentOpacity, createProgress, drawNotch, panelOverlap,
 } from './notchShape.js';
+import { getPanelEnds } from './splitPanel.js';
 
 // In logical pixels
 const WIDTH = 440;
@@ -36,12 +37,13 @@ export class AgentExpansion extends PopupMenu.PopupMenuBase {
             reactive: true,
             track_hover: true,
             visible: false,
-            clip_to_allocation: true,
         });
         // How PopupMenuManager of GNOME 50 finds the menu
         this.actor._delegate = this;
 
+        // Also over the corner of the panel that it fills
         this._shape = new St.DrawingArea();
+        this._sides = { corner: 0, rightCorner: 0 };
         this._shape.connect('repaint', () => this._draw());
         this.actor.add_child(this._shape);
 
@@ -160,19 +162,30 @@ export class AgentExpansion extends PopupMenu.PopupMenuBase {
             };
         }
         const [, panelY] = Main.panel.get_transformed_position();
+        // Centred on the pill, or in line with a round end of the panel
+        const flare = this._flare;
+        const centre = this._pill.x + this._pill.width / 2;
+        const width = this._width - 2 * flare;
+        const x = Math.round(Math.max(monitor.x + flare,
+            Math.min(centre - width / 2, monitor.x + monitor.width - flare - width)));
+        this._sides = joinPanelEnds({ x, width, flare, ends: getPanelEnds(centre) });
+        const { corner, rightCorner } = this._sides;
         const rect = expansionRect({
             pill: this._pill,
             panel: { y: panelY, height: Main.panel.height },
             monitor,
-            width: this._width,
+            full: withFlares({ x: Math.round(this._sides.x), width, flare, corner, rightCorner }),
             height: this._height,
             progress: this._progress.value,
         });
         this.actor.set_position(rect.x, rect.y);
         this.actor.set_size(rect.width, rect.height);
-        this._shape.set_size(rect.width, rect.height);
-        const inner = Math.max(0, rect.width - 2 * this._flare);
-        this._clip.set_position(this._flare, 0);
+        const over = panelOverlap(this._sides);
+        this._shape.set_position(0, rect.up ? 0 : -over);
+        this._shape.set_size(rect.width, rect.height + over);
+        const left = corner ? 0 : flare;
+        const inner = Math.max(0, rect.width - left - (rightCorner ? 0 : flare));
+        this._clip.set_position(left, 0);
         this._clip.set_size(inner, rect.height);
         // The list stays at its full size, and comes out from behind the panel
         this._scroll.set_position(
@@ -185,6 +198,6 @@ export class AgentExpansion extends PopupMenu.PopupMenuBase {
         const [, panelY] = Main.panel.get_transformed_position();
         const monitor = Main.layoutManager.primaryMonitor;
         drawNotch(this._shape, this._flare, this._radius,
-            !!monitor && growsUp(panelY, Main.panel.height, monitor));
+            !!monitor && growsUp(panelY, Main.panel.height, monitor), this._sides);
     }
 }

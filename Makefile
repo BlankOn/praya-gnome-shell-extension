@@ -17,7 +17,7 @@ UUID = $(shell tools/gen-distro.sh --print-uuid 2>/dev/null)
 EXT_DIR = $(HOME)/.local/share/gnome-shell/extensions/$(UUID)
 EXT_FILES = extension.js indicator.js constants.js chatbot.js chatbotEndpoint.js taskbar.js taskbarSlide.js \
 	translations.js touch-helper.js startButton.js searchProviders.js \
-	searchResults.js searchEngine.js powerIndicator.js panelHeight.js notch.js notchMonitor.js overviewLayout.js overviewPanel.js workspaceGlance.js workspaceGlanceLayout.js dragReorder.js favouriteOrder.js monitorRows.js monitorWorkspaces.js monitorWorkspaceViews.js rivals.js leftoverUnit.js sessionRepair.js agentList.js agentService.js agentPill.js agentExpansion.js agentExpansionLayout.js notchShape.js barMenu.js marquee.js distro.js metadata.json \
+	searchResults.js searchEngine.js powerIndicator.js panelHeight.js notch.js notchMonitor.js splitPanel.js overviewLayout.js overviewPanel.js workspaceGlance.js workspaceGlanceLayout.js dragReorder.js favouriteOrder.js monitorRows.js monitorWorkspaces.js monitorWorkspaceViews.js rivals.js leftoverUnit.js sessionRepair.js agentList.js agentService.js agentPill.js agentPillLayout.js agentExpansion.js agentMenu.js agentExpansionLayout.js notchShape.js barMenu.js menuNotch.js menuLayout.js marquee.js distro.js metadata.json \
 	contributors.py stylesheet.css lowspec-dialog.py praya-preferences.py distro.py agents appindicator assets locale
 
 # Install the working tree over the user's real installed extension, for
@@ -124,7 +124,7 @@ i18n: pot update-po build-mo
 # for the preferences/generator helpers. Requires a generated distro.js/py.
 test: distro
 	node --test
-	python3 -m unittest -v test_praya_preferences test_gen_distro test_gen_contributors test_praya_update_user test_praya_agent_hook
+	python3 -m unittest -v test_praya_preferences test_gen_distro test_gen_contributors test_praya_update_user test_praya_agent_hook test_praya_agent_mcp
 
 # Run the test suite against the generic variant.
 test-generic:

@@ -75,15 +75,49 @@ class StartButtonDefaultsTest(unittest.TestCase):
 
 class PanelHeightTest(unittest.TestCase):
     def test_default_is_the_normal_height(self):
-        self.assertEqual(prefs.DEFAULT_SERVICES_CONFIG['panelHeight'], 100)
+        self.assertEqual(prefs.DEFAULT_SERVICES_CONFIG['panelHeightAdjust'], 0)
+
+    def test_percentage_of_before_becomes_pixels(self):
+        for percent, pixels in ((100, 0), (150, 16), (200, 20), ('tall', 0)):
+            config = prefs._migrate_panel_height(
+                {**prefs.DEFAULT_SERVICES_CONFIG, 'panelHeight': percent})
+            self.assertEqual(config['panelHeightAdjust'], pixels)
+            self.assertNotIn('panelHeight', config)
+        self.assertEqual(
+            prefs._migrate_panel_height({'panelHeightAdjust': -3}), {'panelHeightAdjust': -3})
 
     def test_limits_match_the_shell_side(self):
         with open(os.path.join(_HERE, 'panelHeight.js')) as f:
             js = f.read()
-        for name in ('PANEL_HEIGHT_MIN', 'PANEL_HEIGHT_MAX'):
-            match = re.search(rf'export const {name} = (\d+);', js)
+        for name in ('PANEL_HEIGHT_ADJUST_MIN', 'PANEL_HEIGHT_ADJUST_MAX',
+                     'PANEL_MARGIN_ADJUST_MIN', 'PANEL_MARGIN_ADJUST_MAX'):
+            match = re.search(rf'export const {name} = (-?\d+);', js)
             self.assertIsNotNone(match, name)
             self.assertEqual(getattr(prefs, name), int(match.group(1)))
+
+
+class MacbookTest(unittest.TestCase):
+    def _detect(self, *models):
+        with tempfile.TemporaryDirectory() as d:
+            paths = []
+            for i, model in enumerate(models):
+                paths.append(os.path.join(d, str(i)))
+                if model is not None:
+                    with open(paths[-1], 'wb') as f:
+                        f.write(model)
+            return prefs._is_macbook(paths)
+
+    def test_macbook_pro_and_air(self):
+        self.assertTrue(self._detect(b'MacBook Air (13-inch, M4)\n', None))
+        self.assertTrue(self._detect(b'MacBookPro16,1\n', None))
+        self.assertTrue(self._detect(None, b'Apple MacBook Pro (14-inch, M1 Pro, 2021)\0'))
+        # Only a code in the firmware
+        self.assertTrue(self._detect(b'Mac14,2\n', b'Apple MacBook Air (13-inch, M2, 2022)\0'))
+
+    def test_other_computers(self):
+        for models in ((None, None), (b'20XW004AUS\n', None), (b'Macmini9,1\n', None),
+                       (b'Mac16,10\n', b'Apple Mac mini (M4, 2024)\0'), (b'\xff\xfe', b'')):
+            self.assertFalse(self._detect(*models), models)
 
 
 class NotchTest(unittest.TestCase):
@@ -91,6 +125,17 @@ class NotchTest(unittest.TestCase):
         self.assertIs(prefs.DEFAULT_SERVICES_CONFIG['taskbarAvoidNotch'], False)
         with open(os.path.join(_HERE, 'extension.js')) as f:
             self.assertIn('taskbarAvoidNotch: false,', f.read())
+
+    def test_adjustments_match_the_shell_side(self):
+        with open(os.path.join(_HERE, 'notch.js')) as f:
+            block = re.search(r'NOTCH_ADJUSTMENTS = \{(.*?)\};', f.read(), re.S).group(1)
+        self.assertEqual(prefs.NOTCH_ADJUSTMENTS,
+                         {k: int(v) for k, v in re.findall(r'(\w+): (\d+),', block)})
+        with open(os.path.join(_HERE, 'extension.js')) as f:
+            js = f.read()
+        for key in (*prefs.NOTCH_ADJUSTMENTS, 'panelMarginAdjust'):
+            self.assertEqual(prefs.DEFAULT_SERVICES_CONFIG[key], 0)
+            self.assertIn(f'{key}: 0,', js)
 
 
 class AppIndicatorsTest(unittest.TestCase):

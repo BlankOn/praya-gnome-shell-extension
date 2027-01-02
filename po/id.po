@@ -325,9 +325,33 @@ msgstr "Bawah"
 msgid "Split the taskbar around the notch"
 msgstr "Bagi bilah tugas di sekitar notch"
 
-#: praya-preferences.py:397
-msgid "For MacBooks with a camera notch, when the panel is at the top."
-msgstr "Untuk MacBook dengan notch kamera, saat panel berada di atas."
+#: praya-preferences.py
+msgid "Macbook Settings"
+msgstr "Setelan Macbook"
+
+#: praya-preferences.py
+msgid "Adjust in pixels"
+msgstr "Sesuaikan dalam piksel"
+
+#: praya-preferences.py
+msgid "Notch width"
+msgstr "Lebar notch"
+
+#: praya-preferences.py
+msgid "Left and right margins of the panel"
+msgstr "Margin kiri dan kanan panel"
+
+#: praya-preferences.py
+msgid "Rounded corners of the panel"
+msgstr "Sudut membulat panel"
+
+#: praya-preferences.py
+msgid "Top corners around the notch"
+msgstr "Sudut atas di sekitar notch"
+
+#: praya-preferences.py
+msgid "Bottom corners around the notch"
+msgstr "Sudut bawah di sekitar notch"
 
 #: praya-preferences.py:405
 msgid "Show app indicators"
@@ -368,8 +392,8 @@ msgid "Panel height"
 msgstr "Tinggi panel"
 
 #: praya-preferences.py:437
-msgid "Height of the panel, from 100% (normal) to 200%."
-msgstr "Tinggi panel, dari 100% (normal) hingga 200%."
+msgid "Pixels more or less than normal."
+msgstr "Piksel lebih atau kurang dari normal."
 
 #: praya-preferences.py:452
 msgid "Panel opacity"
@@ -443,6 +467,10 @@ msgstr "Tampilkan lebih banyak indikator aplikasi"
 #: appindicator/overflow.js
 msgid "Show fewer app indicators"
 msgstr "Tampilkan lebih sedikit indikator aplikasi"
+
+#: praya-preferences.py
+msgid "Next Gen Praya Preview"
+msgstr "Pratinjau Praya Generasi Berikutnya"
 
 #: praya-preferences.py
 msgid "AI Agents"

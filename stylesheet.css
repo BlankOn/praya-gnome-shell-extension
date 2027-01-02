@@ -274,6 +274,18 @@
     border-right-width: 1px;
 }
 
+/* The round end of the panel (splitPanel.js): with the 1px that the last button
+   has itself, its highlight is 3px from it on all sides */
+.praya-split-panel #panelRight {
+    padding-right: 2px;
+}
+
+/* And has more room in it */
+#panel.praya-split-panel .panel-button.praya-tight.clock-display .clock {
+    padding-left: 12px;
+    padding-right: 12px;
+}
+
 /* Their menus grow out of the bar (barMenu.js draws the background), and the
    buttons melt into it meanwhile */
 .popup-menu-boxpointer.praya-bar-menu-pointer {
@@ -773,22 +785,33 @@
     spacing: 10px;
     padding: 8px 12px;
     border-radius: 12px;
+}
+
+/* A regular menu, for without the notch style (agentMenu.js). It has the
+   colours and padding of the shell's theme. */
+.praya-agent-menu .praya-agent-list {
+    width: 420px;
+    padding: 0;
+}
+
+.praya-agent-expansion .praya-agent-row,
+.praya-agent-expansion .praya-agent-row-remove {
     color: #ffffff;
 }
 
-.praya-agent-row:hover,
-.praya-agent-row:focus {
+.praya-agent-expansion .praya-agent-row:hover,
+.praya-agent-expansion .praya-agent-row:focus {
     background-color: rgba(255, 255, 255, 0.15);
     color: #ffffff;
 }
 
-.praya-agent-row-ask {
+.praya-agent-list .praya-agent-row-ask {
     background-color: #633806;
     color: #faeeda;
 }
 
-.praya-agent-row-ask:hover,
-.praya-agent-row-ask:focus {
+.praya-agent-list .praya-agent-row-ask:hover,
+.praya-agent-list .praya-agent-row-ask:focus {
     background-color: #854f0b;
     color: #faeeda;
 }
@@ -797,7 +820,6 @@
     padding: 6px;
     border-radius: 99px;
     background-color: transparent;
-    color: #ffffff;
 }
 
 .praya-agent-row-remove:hover,
@@ -807,4 +829,65 @@
 
 .praya-agent-row-detail {
     font-size: 0.9em;
+}
+
+/* The menu growing out of the top bar (menuNotch.js draws the background) */
+.praya-panel-notch,
+.praya-panel-notch .praya-panel-header,
+.praya-panel-notch .praya-bottom-section,
+.praya-panel-notch .praya-user-item,
+.praya-panel-notch .praya-chatbot-panel,
+.praya-panel-notch .praya-chatbot-header,
+.praya-panel-notch .praya-chatbot-input-area {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+.praya-panel-notch .praya-search-entry,
+.praya-panel-notch .praya-chatbot-input,
+.praya-panel-notch .praya-chatbot-message-assistant,
+.praya-panel-notch .praya-separator,
+.praya-panel-notch .praya-power-options {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.praya-panel-notch .praya-search-entry:focus,
+.praya-panel-notch .praya-back-button:hover,
+.praya-panel-notch .praya-chatbot-close-btn:hover,
+.praya-panel-notch .praya-user-item:hover,
+.praya-panel-notch .praya-grid-item:hover,
+.praya-panel-notch .praya-grid-item.praya-menu-item-focused,
+.praya-panel-notch .praya-menu-item:hover,
+.praya-panel-notch .praya-menu-item.praya-menu-item-focused,
+.praya-panel-notch .praya-submenu-item:hover,
+.praya-panel-notch .praya-submenu-item.praya-menu-item-focused {
+    background-color: rgba(255, 255, 255, 0.15);
+}
+
+/* The corners of what is 8px inside follow those of the notch (22px) */
+.praya-panel-notch .praya-menu-item,
+.praya-panel-notch .praya-menu-item:hover,
+.praya-panel-notch .praya-menu-item.praya-menu-item-focused,
+.praya-panel-notch .praya-grid-item,
+.praya-panel-notch .praya-grid-item:hover,
+.praya-panel-notch .praya-grid-item.praya-menu-item-focused,
+.praya-panel-notch .praya-user-item,
+.praya-panel-notch .praya-user-item:hover,
+.praya-panel-notch .praya-user-item.praya-menu-item-focused,
+.praya-panel-notch .praya-power-options {
+    border-radius: 14px;
+}
+
+.praya-panel-notch .praya-user-item {
+    margin: 0 8px;
+}
+
+/* 8px under the last item as well, with the 2px that it has itself */
+.praya-panel-notch .praya-bottom-section {
+    padding-bottom: 0;
+}
+
+.praya-panel-notch .praya-power-options {
+    margin: 0 8px 6px;
 }

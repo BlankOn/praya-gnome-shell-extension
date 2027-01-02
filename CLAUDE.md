@@ -111,14 +111,19 @@ questions are answered in the agent's own window, never in the panel.
   in the list. With several agents it shows the name of each
   for 5 seconds, unless one waits for the user. Agents that ended stay in the
   list until removed with their × button, or until their session ends. The pill is visible while
-  sharing the screen, so it never shows the text of a question.
-- **`agentExpansion.js`**: the top bar growing into the list, like a notch
-  (geometry in `agentExpansionLayout.js`, tested). A click opens it. With
+  sharing the screen, so it never shows the text of a question. Beside the notch
+  it shows less when there is no room (`fit()`, calculated in
+  `agentPillLayout.js`, tested).
+- **`agentMenu.js`**: the list as a regular GNOME menu, and
+  **`agentExpansion.js`**: the top bar growing into the list, like a notch
+  (geometry in `agentExpansionLayout.js`, tested), used with
+  `nextGenPreview`. Both have the same functions. A click opens the list. With
   `agentsHoverActivate` (off by default) hovering does too, without a grab, as
   that would take the keyboard from the app in use; a click then pins it.
 - **`marquee.js`**: the scrolling text of the pill (30 characters at most).
-- **`agents/`**: the Claude Code plugin and the D-Bus API (`agents/README.md`),
-  tested by `test_praya_agent_hook.py`. The hook must never print anything or
+- **`agents/`**: the Claude Code plugin, the MCP server for Claude Chat
+  (`claude-chat/`, tested by `test_praya_agent_mcp.py`) and the D-Bus API
+  (`agents/README.md`), tested by `test_praya_agent_hook.py`. The hook must never print anything or
   fail, as that could change what Claude does.
 
 Icons in `assets/agent-*-symbolic.svg` must be filled shapes: GNOME recolours
@@ -126,17 +131,41 @@ symbolic icons by their fill, which turns outlines drawn with a stroke solid.
 
 ## Menus that grow out of the top bar
 
+The notch style is behind **`nextGenPreview`** ("Next Gen Praya Preview" in
+the preferences), off by default. When it is off all menus in the panel must
+look and work as GNOME's own. `_applyNextGen()` in `extension.js` switches it
+without a restart.
+
 **`barMenu.js`** changes how the menus in GNOME's panel (quick settings, the
 calendar, app indicators, other extensions) are placed, drawn and animated, so
 that they are one shape with the panel, like the list of agents. The shape and its timing are in **`notchShape.js`**. It
 relies on private parts of GNOME's `BoxPointer` (`_reposition`, `open`,
 `close`): check those for each GNOME version.
 
+**`menuNotch.js`** does the same for the Praya menu. It is then only as tall
+as its content (`_fitPanelHeight()` in `indicator.js`, calculated in
+`menuLayout.js`, tested). Call that whenever the content changes.
+
+## The floating panel around the notch
+
+With `taskbarAvoidNotch` and `floatingPanel` the panel is in two pieces beside
+the notch, with the round corners of the display. **`splitPanel.js`** draws
+them behind the panel, whose own background is transparent then: use
+`getPanelColor()` for its colour. A menu that would reach past a round end of the
+panel is put in line with it (`joinPanelEnds()`). Look nothing up about the layout while
+drawing, as that crashed the shell.
+
+The real notch and corners are a little smaller than the system says
+(`NOTCH_EXCESS` and `CORNER_EXCESS` in `notch.js`, measured on one MacBook
+Air). "Macbook Settings" in the preferences adds the user's own pixels to that
+(`adjustNotch()`, 0 is the default). That page is only there on a MacBook Pro or
+Air (`_is_macbook()`, which looks where fastfetch does).
+
 ## App indicators over the limit
 
 With `appIndicatorLimit` (1 to 3, 0 shows all) **`appindicator/overflow.js`**
 hides the app indicators that came last behind an arrow. Clicking it expands
-them to its left, and they collapse after 5 seconds without use. Which ones is
+them to the left, the arrow staying the leftmost, and they collapse after 5 seconds without use. Which ones is
 in **`appindicator/limit.js`**, tested. Hide the `container` of a button, never
 the button: its app shows and hides that, and hiding it drops its menu.
 

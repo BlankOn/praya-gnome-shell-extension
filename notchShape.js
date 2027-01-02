@@ -2,26 +2,25 @@
  *
  * The looks of the top bar growing into something: one shape with the panel,
  * in its colour, like the notch of a MacBook. Used for the list of AI
- * agents (agentExpansion.js) and GNOME's own menus (barMenu.js).
+ * agents (agentExpansion.js), GNOME's own menus (barMenu.js) and the Praya
+ * menu (menuNotch.js).
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 import Clutter from 'gi://Clutter';
-import Graphene from 'gi://Graphene';
 import St from 'gi://St';
-import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+import { getPanelColor } from './splitPanel.js';
 
 const OPEN_MS = 420;
 const CLOSE_MS = 240;
-// Fast out of the bar, then just past the full size and back
-const OPEN_CURVE = [[0.22, 1.3], [0.36, 1.02]];
 
 // How far the sides curve outwards into the panel, in logical pixels
 export const FLARE = 12;
 
-/** Goes from 0 (closed) to 1 (open), and a little over on the way. */
+/** Goes from 0 (closed) to 1 (open). */
 export function createProgress(actor, onChanged) {
-    const progress = new St.Adjustment({ actor, lower: 0, upper: 1.2, value: 0 });
+    const progress = new St.Adjustment({ actor, lower: 0, upper: 1, value: 0 });
     progress.connect('notify::value', onChanged);
     return progress;
 }
@@ -32,9 +31,6 @@ export function animateOpen(progress) {
         duration: OPEN_MS,
         mode: Clutter.AnimationMode.EASE_OUT_QUINT,
     });
-    // There is no transition when animations are turned off
-    progress.get_transition('value')?.set_cubic_bezier_progress(
-        ...OPEN_CURVE.map(([x, y]) => new Graphene.Point({ x, y })));
 }
 
 export function animateClose(progress, onComplete) {
@@ -46,46 +42,93 @@ export function animateClose(progress, onComplete) {
     });
 }
 
+/**
+ * How far the shape reaches over the panel: to fill the corners next to it, and
+ * to hide the line between them where the edge of the panel is smoothed, at a
+ * fractional scale. The latter not on a see-through panel, or it shows twice.
+ */
+export function panelOverlap({ corner = 0, rightCorner = 0 } = {}) {
+    return Math.max(corner, rightCorner, getPanelColor().alpha === 255 ? 1 : 0);
+}
+
 /** Opacity of what is inside: it shows once there is room for it. */
 export function contentOpacity(value) {
     return Math.round(255 * Math.max(0, Math.min(1, (value - 0.3) / 0.7)));
 }
 
 /**
- * Draw the shape over all of @area, in its 'repaint' handler.
+ * Draw the shape over all of @area, in its 'repaint' handler. @area also has
+ * panelOverlap() of height over the panel.
  *
  * @param {St.DrawingArea} area
  * @param {number} flare - in physical pixels, as @radius
  * @param {number} radius - of the corners away from the panel
  * @param {boolean} up - whether the panel is below it
+ * @param {object} [sides] - when one of them does not curve into the panel
+ * @param {boolean} [sides.atEdge] - the left one is at the edge of the monitor.
+ *   The far side then curves into that edge, for which @area has to be taller by
+ *   @flare
+ * @param {number} [sides.corner] - the left one is in line with the left end of
+ *   the panel, which has round corners of this radius. The one next to it is
+ *   filled, for which @area has to be taller by this, over the panel
+ * @param {number} [sides.rightCorner] - the same for the right one
  */
-export function drawNotch(area, flare, radius, up) {
+export function drawNotch(area, flare, radius, up,
+    { atEdge = false, corner = 0, rightCorner = 0 } = {}) {
     const cr = area.get_context();
-    const [width, height] = area.get_surface_size();
+    const [width, areaHeight] = area.get_surface_size();
+    const over = panelOverlap({ corner, rightCorner });
+    const height = areaHeight - over;
     flare = Math.min(flare, height / 2);
-    radius = Math.min(radius, height - flare);
+    const end = atEdge ? height - flare : height;
+    radius = Math.min(radius, end - flare);
     if (up) {
-        cr.translate(0, height);
+        cr.translate(0, areaHeight);
         cr.scale(1, -1);
     }
+    cr.translate(0, over);
+
+    // The panel may be see-through by the user's choice
+    const color = getPanelColor();
+    // A little over the smooth edge of the panel, or a line shows there
+    const overlap = color.alpha === 255 ? 1 : 0.2;
 
     cr.moveTo(0, 0);
-    cr.arc(0, flare, flare, -Math.PI / 2, 0);
-    cr.lineTo(flare, height - radius);
-    cr.arcNegative(flare + radius, height - radius, radius, Math.PI, Math.PI / 2);
-    cr.lineTo(width - flare - radius, height);
-    cr.arcNegative(width - flare - radius, height - radius, radius, Math.PI / 2, 0);
-    cr.lineTo(width - flare, flare);
-    cr.arc(width, flare, flare, Math.PI, 1.5 * Math.PI);
+    if (atEdge) {
+        cr.lineTo(0, height);
+        cr.arc(flare, height, flare, Math.PI, 1.5 * Math.PI);
+    } else if (corner > 0) {
+        cr.lineTo(0, height - radius);
+        cr.arcNegative(radius, height - radius, radius, Math.PI, Math.PI / 2);
+    } else {
+        cr.arc(0, flare, flare, -Math.PI / 2, 0);
+        cr.lineTo(flare, height - radius);
+        cr.arcNegative(flare + radius, height - radius, radius, Math.PI, Math.PI / 2);
+    }
+    const right = rightCorner > 0 ? width : width - flare;
+    cr.lineTo(right - radius, end);
+    cr.arcNegative(right - radius, end - radius, radius, Math.PI / 2, 0);
+    if (rightCorner > 0) {
+        cr.lineTo(width, -rightCorner);
+        cr.arc(width - rightCorner, -rightCorner, rightCorner - overlap, 0, Math.PI / 2);
+        cr.lineTo(width - rightCorner, 0);
+    } else {
+        cr.lineTo(right, flare);
+        cr.arc(width, flare, flare, Math.PI, 1.5 * Math.PI);
+    }
+    if (corner > 0) {
+        cr.lineTo(corner, 0);
+        cr.arc(corner, -corner, corner - overlap, Math.PI / 2, Math.PI);
+        cr.lineTo(0, -corner);
+    }
     cr.closePath();
 
-    // The panel may be see-through by the user's choice (20% at least), or
-    // fully so in GNOME's overview, where text would be unreadable
-    const color = Main.panel.get_theme_node().get_background_color();
-    if (color.alpha < 50)
-        cr.setSourceRGBA(0, 0, 0, 1);
-    else
-        cr.setSourceRGBA(color.red / 255, color.green / 255, color.blue / 255, color.alpha / 255);
+    cr.setSourceRGBA(color.red / 255, color.green / 255, color.blue / 255, color.alpha / 255);
     cr.fill();
+    if (color.alpha === 255) {
+        const left = corner > 0 ? corner : atEdge ? 0 : flare;
+        cr.rectangle(left, -1, width - left - (rightCorner > 0 ? rightCorner : flare), 2);
+        cr.fill();
+    }
     cr.$dispose();
 }

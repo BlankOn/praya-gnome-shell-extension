@@ -35,8 +35,10 @@ import { OverviewPanel } from './overviewPanel.js';
 import { WorkspaceGlance } from './workspaceGlance.js';
 import { MonitorWorkspaces } from './monitorWorkspaces.js';
 import { hiddenWindows } from './monitorRows.js';
+import { NOTCH_ADJUSTMENTS, adjustNotch } from './notch.js';
 import { findNotch } from './notchMonitor.js';
-import { panelHeightCss, withPanelStyle } from './panelHeight.js';
+import { getPanelEnds, SplitPanel, splitPanelCss } from './splitPanel.js';
+import { getPanelHeightAdjust, panelHeightCss, panelMarginCss, withPanelStyle } from './panelHeight.js';
 import { repairLeftoverPortal } from './sessionRepair.js';
 import { connectClickHandler } from './touch-helper.js';
 import { AgentService } from './agentService.js';
@@ -240,12 +242,13 @@ export default class PrayaExtension extends Extension {
         // still be there from before the screen was locked (see disable()).
         this._agentService ??= new AgentService();
         this._agentPill = new AgentPill(this._agentService,
-            `${this.path}/assets`, () => this._taskbar?.updateMaxWidth());
+            `${this.path}/assets`, () => this._taskbar?.updateMaxWidth(),
+            this._isNextGen());
         this._agentPill.hoverActivate = this._servicesConfig.agentsHoverActivate || false;
+        this._agentPill.getRoom = () => this._getEndSideRoom();
         Main.panel._rightBox.insert_child_at_index(this._agentPill, 0);
 
-        // The menus in the panel grow out of it too, except our own
-        this._barMenus = new BarMenus(['praya-indicator']);
+        this._applyNextGen();
 
         // Setup hover trigger for quick settings
         this._setupQuickSettingsHover();
@@ -304,11 +307,17 @@ export default class PrayaExtension extends Extension {
             calendarHoverActivate: false,
             quickAccessHoverActivate: false,
             agentsHoverActivate: false,
+            nextGenPreview: false,
             floatingPanel: true,
             panelPosition: 'top',
             panelOpacity: 100,
-            panelHeight: 100,
+            panelHeightAdjust: 0,
             taskbarAvoidNotch: false,
+            notchWidthAdjust: 0,
+            panelMarginAdjust: 0,
+            panelCornerAdjust: 0,
+            notchTopCornerAdjust: 0,
+            notchBottomCornerAdjust: 0,
             appIndicators: true,
             appIndicatorLimit: 0,
             showDesktopButton: true,
@@ -443,18 +452,25 @@ export default class PrayaExtension extends Extension {
             this._applyPanelOpacity();
         }
 
-        // Apply panel height change
-        if (oldConfig.panelHeight !== newConfig.panelHeight)
+        // Apply panel height and side margin change
+        if (getPanelHeightAdjust(oldConfig) !== getPanelHeightAdjust(newConfig) ||
+            oldConfig.panelMarginAdjust !== newConfig.panelMarginAdjust ||
+            oldConfig.floatingPanel !== newConfig.floatingPanel)
             this._applyPanelHeight();
 
-        // Apply taskbar around the notch change
-        if (oldConfig.taskbarAvoidNotch !== newConfig.taskbarAvoidNotch)
+        // Apply changes of the Macbook Settings
+        if (['taskbarAvoidNotch', ...Object.keys(NOTCH_ADJUSTMENTS)]
+            .some(key => oldConfig[key] !== newConfig[key]))
             this._applyNotch();
 
         // Apply app indicators change
         if (oldConfig.appIndicators !== newConfig.appIndicators)
             this._applyAppIndicators();
         this._indicatorOverflow?.setLimit(newConfig.appIndicatorLimit);
+
+        // Apply Next Gen Praya Preview change
+        if (oldConfig.nextGenPreview !== newConfig.nextGenPreview)
+            this._applyNextGen();
 
         // Apply show desktop button change
         if (oldConfig.showDesktopButton !== newConfig.showDesktopButton)
@@ -756,22 +772,38 @@ export default class PrayaExtension extends Extension {
         this._applyPopupOpacity(percent);
     }
 
-    // The panel has a single inline style, holding both its background
-    // alpha and its height.
+    // The panel has a single inline style, holding its background alpha, its
+    // height and its side margins.
     _applyPanelStyle(alpha) {
-        let background = alpha >= 1
+        // GNOME makes the panel fully see-through in the overview. In the notch
+        // style it keeps its background, as it is one shape with the menu.
+        let color = `rgba(0, 0, 0, ${alpha.toFixed(2)})`;
+        let background = alpha >= 1 && !this._isNextGen()
             ? ''
-            : `background-color: rgba(0, 0, 0, ${alpha.toFixed(2)});`;
+            : `background-color: ${color};`;
+        if (this._splitPanel) {
+            background = splitPanelCss(color);
+            this._splitPanel.setKeptInOverview(alpha < 1 || this._isNextGen());
+        }
 
         // Drop our own height first, to read the one from the theme.
         this._panelStyle = '';
         Main.panel.set_style(background || null);
+        let theme = Main.panel.get_theme_node();
+        // In one piece it has to cover the notch and the rows beside it. In two
+        // it ends where the notch does.
+        let minHeight = this._splitPanel
+            ? this._notch.edges.bottom - theme.get_margin(St.Side.TOP)
+            : this._notch?.height;
         let height = panelHeightCss(
-            Main.panel.get_theme_node().get_length('height'),
-            this._servicesConfig?.panelHeight,
+            theme.get_length('height'),
+            getPanelHeightAdjust(this._servicesConfig),
             St.ThemeContext.get_for_stage(global.stage).scale_factor,
-            this._notch?.height);
-        this._panelStyle = background + height;
+            minHeight);
+        let margin = this._servicesConfig?.floatingPanel ? panelMarginCss(
+            theme.get_margin(St.Side.LEFT), this._servicesConfig.panelMarginAdjust,
+            St.ThemeContext.get_for_stage(global.stage).scale_factor) : '';
+        this._panelStyle = background + height + margin;
         this._restorePanelStyle();
     }
 
@@ -783,11 +815,31 @@ export default class PrayaExtension extends Extension {
             Main.panel.set_style(wanted);
     }
 
-    // Apply the panelHeight setting, and move what depends on the height.
+    // Apply the panelHeightAdjust setting, and move what depends on the height.
     _applyPanelHeight() {
         this._applyPanelOpacity();
         this._applyPanelPosition(this._panelPosition || 'top');
         this._updateAllWindowsIconGeometry();
+    }
+
+    // "Next Gen Praya Preview": the menus in the panel, and the Praya menu,
+    // look like a notch
+    _isNextGen() {
+        return this._servicesConfig?.nextGenPreview === true;
+    }
+
+    _applyNextGen() {
+        let enabled = this._isNextGen();
+        this._agentPill?.setNotchStyle(enabled);
+        this._indicator?.setNotchStyle(enabled);
+        if (enabled) {
+            // All menus in the panel, except our own
+            this._barMenus ??= new BarMenus(['praya-indicator']);
+        } else {
+            this._barMenus?.destroy();
+            this._barMenus = null;
+        }
+        this._applyPanelOpacity();
     }
 
     // Show or hide the show desktop button at the far right
@@ -848,11 +900,39 @@ export default class PrayaExtension extends Extension {
     // side of the notch, and the panel is tall enough to cover it.
     _applyNotch() {
         let hadNotch = !!this._notch;
-        this._notch = this._servicesConfig?.taskbarAvoidNotch &&
+        let notch = this._servicesConfig?.taskbarAvoidNotch &&
             this._panelPosition !== 'bottom' ? findNotch() : null;
-        this._taskbar?.setNotch(this._notch);
+        this._notch = notch && adjustNotch(notch, this._servicesConfig);
+        this._applySplitPanel();
         if (hadNotch || this._notch)
             this._applyPanelHeight();
+    }
+
+    // A floating panel ends at the notch, and goes on after it
+    _applySplitPanel() {
+        let notch = this._servicesConfig?.floatingPanel && this._panelPosition !== 'bottom'
+            ? this._notch : null;
+        if ((this._splitPanel?.notch ?? null) !== (notch ?? null)) {
+            this._splitPanel?.destroy();
+            this._splitPanel = notch ? new SplitPanel(notch, this._indicator) : null;
+            this._applyPanelOpacity();
+        }
+        this._taskbar?.setNotch(this._notch);
+        this._agentPill?.queueFit();
+    }
+
+    // How wide the end side of the panel may be before it is under the notch.
+    // GNOME itself lets it grow to the middle.
+    _getEndSideRoom() {
+        let monitor = Main.layoutManager.primaryMonitor;
+        if (!this._notch || !monitor)
+            return Infinity;
+        let rtl = Main.panel.get_text_direction() === Clutter.TextDirection.RTL;
+        if (this._splitPanel) {
+            let { left, right } = getPanelEnds(rtl ? -Infinity : Infinity);
+            return right - left;
+        }
+        return rtl ? this._notch.left : monitor.width - this._notch.right;
     }
 
     _watchPanelStyle() {
@@ -899,9 +979,10 @@ export default class PrayaExtension extends Extension {
             : `background-color: rgba(${rgb}, ${alpha.toFixed(2)});`);
     }
 
-    // Apply the same alpha to the background of the desktop right-click menu.
-    // Text and controls stay fully opaque. Quick settings and the calendar
-    // have the panel's own background (barMenu.js).
+    // Apply the same alpha to the backgrounds of GNOME Shell popups: the
+    // calendar/notifications menu, the quick-settings menu, and the desktop
+    // right-click menu. Text and controls stay fully opaque. In the notch
+    // style the first two have the panel's own background (barMenu.js).
     _applyPopupOpacity(percent) {
         let alpha = percent >= 100 ? 1.0 : percent / 100;
 
@@ -914,6 +995,10 @@ export default class PrayaExtension extends Extension {
 
         for (let box of boxes)
             this._applyOpacity(box, '54, 54, 58', alpha);
+
+        let { dateMenu, quickSettings } = Main.panel.statusArea;
+        for (let button of [dateMenu, quickSettings])
+            this._applyOpacity(button?.menu?.box, '54, 54, 58', this._isNextGen() ? 1.0 : alpha);
     }
 
     _applyPanelPosition(position) {
@@ -928,6 +1013,7 @@ export default class PrayaExtension extends Extension {
         } else {
             Main.panel.remove_style_class_name('praya-floating-panel');
         }
+        this._applySplitPanel();
 
         if (position === 'bottom') {
             // Defer so panelBox.height reflects CSS margins after layout settles
@@ -2728,6 +2814,8 @@ export default class PrayaExtension extends Extension {
             this._monitorsChangedId = null;
         }
         this._removeWorkAreaMargins();
+        this._splitPanel?.destroy();
+        this._splitPanel = null;
         Main.panel.remove_style_class_name('praya-floating-panel');
         Main.panel.set_style(null);
         this._applyPopupOpacity(100);

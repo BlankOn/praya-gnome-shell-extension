@@ -1,8 +1,9 @@
 /* overflow.js
  *
  * Limits how many app indicators the panel shows. The rest is behind an
- * arrow, left of those that are shown: it expands them to its left, and they
- * collapse again once the user leaves them alone.
+ * arrow, left of those that are shown. Clicking it expands them to the left,
+ * with the arrow moving along so that it stays the leftmost. They collapse
+ * again once the user leaves them alone.
  *
  * They stay the same buttons in the panel, so clicking them, scrolling on
  * them and their menus work as always. Hidden is the container of a button,
@@ -116,7 +117,7 @@ export class IndicatorOverflow {
         }
 
         const visible = shown.map(item => item.button);
-        this._arrange([...this._rest.map(b => b.container), this._arrow,
+        this._arrange([this._arrow, ...this._rest.map(b => b.container),
             ...visible.map(b => b.container)]);
         for (const button of visible)
             this._setShown(button, true, false);
