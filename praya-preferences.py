@@ -50,7 +50,7 @@ CREDITS = [
 ]
 
 # -- Keep in sync with constants.js -------------------------------------------
-VERSION = '0.1.62'
+VERSION = '0.1.63'
 
 # -- Keep in sync with PROVIDERS in chatbotEndpoint.js -------------------------
 # Custom providers send requests to a user-supplied base URL and model, stored
