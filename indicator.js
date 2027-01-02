@@ -62,7 +62,7 @@ import {
 import { panelStateForProgress } from './overviewLayout.js';
 import { MenuNotch, notchGeometry } from './menuNotch.js';
 import { menuHeights } from './menuLayout.js';
-import { resolveSearchUrl } from './searchEngine.js';
+import { resolveSearchUrl, typedAddress } from './searchEngine.js';
 
 export const PrayaIndicator = GObject.registerClass(
 class PrayaIndicator extends PanelMenu.Button {
@@ -2634,6 +2634,14 @@ class PrayaIndicator extends PanelMenu.Button {
         if (matchedApps.length > 0) {
             this._launchAppFromData(matchedApps[0]);
             this._hidePanel();
+            return;
+        }
+
+        // The address of a website is opened, whatever else has that text
+        // in it (contacts with that mail domain, files...)
+        let address = typedAddress(searchText);
+        if (address) {
+            this._openUrl(address);
             return;
         }
 

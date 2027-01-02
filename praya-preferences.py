@@ -60,6 +60,13 @@ PROVIDERS = {
         'protocol': 'openai',
         'models': ['deepseek-flash', 'deepseek-v4-pro'],
     },
+    # The `claude` command of the user, with the sign-in it has. No key.
+    'claude-code': {
+        'name': 'Claude Code (experimental)',
+        'protocol': 'claude-code',
+        'command': True,
+        'models': ['sonnet', 'opus', 'haiku'],
+    },
     'openai-compatible': {
         'name': 'OpenAI-compatible (custom)',
         'protocol': 'openai',
@@ -374,12 +381,22 @@ def _is_configured(config, provider):
     if _is_custom_provider(provider):
         endpoint = _custom_endpoint(config, provider)
         return bool(endpoint['baseUrl'].strip() and endpoint['model'].strip())
+    if _is_command_provider(provider):
+        # It is set up once the user chose it
+        return config.get('claudeCode') is True
     return bool(str(_provider_api_key(config, provider) or '').strip())
+
+
+def _is_command_provider(provider):
+    return bool(PROVIDERS.get(provider, {}).get('command'))
 
 
 def _provider_title(config, provider):
     """The name of ``provider`` as listed: marked when it is set up."""
     name = PROVIDERS[provider]['name']
+    if _is_command_provider(provider):
+        # It has no key
+        return name
     return f'{name} 🔑' if _is_configured(config, provider) else name
 
 
@@ -1671,6 +1688,9 @@ class PrayaPreferencesWindow(Adw.ApplicationWindow):
             return
         self._update_model_list()
         self._chatbot['provider'] = self._current_provider_key()
+        if _is_command_provider(self._chatbot['provider']):
+            # From now on the chat offers it too
+            self._chatbot['claudeCode'] = True
         # Show the key belonging to the newly selected provider instead of
         # leaving the previous provider's key in the entry.
         self._load_api_key_for_provider()
@@ -1864,6 +1884,7 @@ class PrayaPreferencesWindow(Adw.ApplicationWindow):
     def _update_custom_rows(self):
         """Show the rows that apply to the selected provider."""
         is_custom = _is_custom_provider(self._current_provider_key())
+        self._apikey_row.set_visible(not _is_command_provider(self._current_provider_key()))
         self._baseurl_row.set_visible(is_custom)
         self._custom_model_row.set_visible(is_custom)
         self._model_row.set_visible(not is_custom)

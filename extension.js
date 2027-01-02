@@ -24,7 +24,7 @@ import Mtk from 'gi://Mtk';
 import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
-import { CHAT_KEYS, opensOnPress } from './chatVoice.js';
+import { CHAT_KEYS, isTapKey, opensOnPress, tapKey } from './chatVoice.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { _ } from './translations.js';
@@ -1414,7 +1414,7 @@ export default class PrayaExtension extends Extension {
             // key to itself, until a moment after it is taken away
             if (!this._chatKeyRetried &&
                 this._mutterSettings.settings_schema.has_key(LOCATE_POINTER_KEY) &&
-                CHAT_KEYS.includes(this._mutterSettings.get_string(LOCATE_POINTER_KEY))) {
+                isTapKey(this._mutterSettings.get_string(LOCATE_POINTER_KEY))) {
                 this._mutterSettings.reset(LOCATE_POINTER_KEY);
                 this._chatKeyRetried = true;
                 this._chatKeyRetryId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
@@ -1461,7 +1461,8 @@ export default class PrayaExtension extends Extension {
                 this._indicator?.toggleChat();
             });
             this._originalLocateKey = this._mutterSettings.get_string(LOCATE_POINTER_KEY);
-            this._mutterSettings.set_string(LOCATE_POINTER_KEY, key);
+            // By its place on the keyboard: its name is not in every layout
+            this._mutterSettings.set_string(LOCATE_POINTER_KEY, tapKey(key));
         } catch (e) {
             log(`Praya: no key for the AI chat: ${e.message}`);
         }
@@ -1491,7 +1492,7 @@ export default class PrayaExtension extends Extension {
         if (this._originalLocateKey === undefined || !this._mutterSettings)
             return;
         // Ours was still there after a crash: back to what GNOME has
-        if (CHAT_KEYS.includes(this._originalLocateKey))
+        if (isTapKey(this._originalLocateKey))
             this._mutterSettings.reset(LOCATE_POINTER_KEY);
         else
             this._mutterSettings.set_string(LOCATE_POINTER_KEY, this._originalLocateKey);

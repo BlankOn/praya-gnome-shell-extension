@@ -148,7 +148,9 @@ when nothing was found, and so does the right Super key, when it is pressed
 where that fails Mutter's `locate-pointer-key`, which only tells a tap when the
 key is let go). A tap closes an open chat. The key can be the right Alt or
 Ctrl instead (`chatKey` in `chatbot.json`, "AI Hot Key" in the preferences): as
-those are held for shortcuts, they only act when tapped alone. That key also brings back a chat that was closed; the start button
+those are held for shortcuts, they only act when tapped alone. Mutter gets that
+key by its place on the keyboard (`tapKey()` in `chatVoice.js`), as its name
+is missing in layouts where the right Alt is AltGr. That key also brings back a chat that was closed; the start button
 and the left Super key always open the menu.
 
 - **`chatbotEndpoint.js`**: pure requests and replies of both protocols (OpenAI
@@ -207,6 +209,15 @@ and the left Super key always open the menu.
   `[..](path)` alone on a line as a button that opens the file. An image on
   the internet is fetched only when the user clicks: its address could carry
   what should stay on the computer.
+
+The provider "Claude Code" (experimental) is no server: the chat runs the
+`claude` command of the user (`_askClaudeCode()` in `chatbot.js`), which
+answers with the sign-in it has. Praya never sees that sign-in. Claude Code
+gets none of its own tools: those of the chat are described to it, it answers
+which to call (`buildCliRequest()`, `parseCliResponse()`, tested), and the chat
+runs them as for any provider. Images do not go through. Whether Anthropic
+allows this with a subscription is not settled: ask before it is released as
+more than an experiment.
 
 The model is chosen in the bar of the input (`chooseModel()`), which writes
 `chatbot.json`: among those of every provider that is set up

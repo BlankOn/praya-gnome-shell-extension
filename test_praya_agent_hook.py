@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import unittest
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -72,6 +73,17 @@ class CommandTest(unittest.TestCase):
 
     def test_ancestors(self):
         self.assertEqual(hook.ancestors(os.getpid())[:2], [os.getpid(), os.getppid()])
+
+    def test_chat_of_praya_is_no_agent(self):
+        from unittest import mock
+
+        class Unread:
+            def read(self, *_args):
+                raise AssertionError('the event was read')
+
+        with mock.patch.dict(os.environ, {'PRAYA_CHAT': '1'}), \
+                mock.patch.object(sys, 'stdin', Unread()):
+            self.assertIsNone(hook.main())
 
     def test_silent_and_successful_whatever_happens(self):
         env = {**os.environ, 'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/nonexistent'}

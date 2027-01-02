@@ -70,6 +70,29 @@ export function chatKey(settings) {
     return CHAT_KEYS.includes(key) ? key : CHAT_KEYS[0];
 }
 
+// Where each key is on the keyboard, as Mutter writes a key by its place
+// ("0x" and its number in the keymap, which is that of Linux plus 8). The name
+// of a key is looked up in the layout, and many layouts have none of these
+// names: the right Alt is AltGr there, or an option moved Ctrl. The place is
+// the same whatever the layout.
+const KEY_PLACES = {Super_R: '0x86', Alt_R: '0x6c', Control_R: '0x69'};
+
+/**
+ * @param {string} key - one of CHAT_KEYS
+ * @returns {string} that key for Mutter's `locate-pointer-key`: the key at that place
+ */
+export function tapKey(key) {
+    return KEY_PLACES[key] ?? KEY_PLACES[CHAT_KEYS[0]];
+}
+
+/**
+ * @param {string} value - of Mutter's `locate-pointer-key`
+ * @returns {boolean} whether Praya put it there, now or in an earlier version
+ */
+export function isTapKey(value) {
+    return CHAT_KEYS.includes(value) || Object.values(KEY_PLACES).includes(value);
+}
+
 /**
  * Whether the chat opens the moment the key goes down. Not for Alt and Ctrl:
  * they are held for shortcuts all the time, so those open it when tapped

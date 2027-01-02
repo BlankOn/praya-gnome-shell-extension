@@ -419,6 +419,12 @@ class ChatbotApiKeyTest(unittest.TestCase):
             raise FileNotFoundError(command[0])
         self.assertFalse(prefs._install_agent_plugin('claude', '/a', missing))
 
+    def test_claude_code_needs_no_key(self):
+        self.assertFalse(prefs._is_configured({}, 'claude-code'))
+        self.assertTrue(prefs._is_configured({'claudeCode': True}, 'claude-code'))
+        self.assertEqual(prefs._provider_title({'claudeCode': True}, 'claude-code'),
+                         'Claude Code (experimental)')
+
     def test_retired_model_is_replaced(self):
         migrated = prefs._migrate_chatbot_config(
             {'provider': 'anthropic', 'model': 'claude-sonnet-4-20250514'})

@@ -173,6 +173,9 @@ def busctl_args(method, session, props=None):
 
 
 def main():
+    # The AI chat of Praya asking Claude Code: that is no agent
+    if os.environ.get('PRAYA_CHAT'):
+        return
     event = json.load(sys.stdin)
     session = 'claude-code:' + text(event.get('session_id'))
     props = describe(event)

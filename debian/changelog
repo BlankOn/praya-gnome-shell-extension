@@ -5,6 +5,11 @@ praya-gnome-shell-extension (0.1.59-1) sinambung; urgency=medium
     with the right Super, Alt or Ctrl key. It goes on after logging in and
     can switch between the models of every provider that is set up.
   * Replace the retired models of Anthropic with the current ones.
+  * AI hot key: give Mutter the key by its place on the keyboard, so that the
+    right Alt and Ctrl also work in layouts that call them something else.
+  * Experimental AI provider "Claude Code", which asks the claude command of
+    the user instead of a server.
+  * Search: Enter on a typed website address opens it in the browser.
   * Next Gen Praya Preview: menus that grow out of the top bar, a floating
     panel in two pieces beside the notch and a Macbook page.
   * Limit how many app indicators the panel shows.

@@ -23,6 +23,9 @@ import {
     resolveEndpoint,
     isConfigured as isChatbotConfigured,
     buildRequest,
+    buildCliRequest,
+    parseCliResponse,
+    PROTOCOL_CLAUDE_CODE,
     buildSearchRequest,
     parseResponse,
     parseSearchResponse,
@@ -43,6 +46,19 @@ import {
 // endpoint does not leave the typing indicator running forever.
 // Replies come all at once, so a long one takes a while.
 const REQUEST_TIMEOUT_SECONDS = 300;
+
+/** @returns {string|null} the `claude` command: the shell may not have its folder in PATH */
+export function findClaudeCode() {
+    let found = GLib.find_program_in_path('claude');
+    if (found)
+        return found;
+    for (let path of ['.local/bin/claude', '.claude/local/claude']) {
+        path = GLib.build_filenamev([GLib.get_home_dir(), path]);
+        if (GLib.file_test(path, GLib.FileTest.IS_EXECUTABLE))
+            return path;
+    }
+    return null;
+}
 
 // ChatbotSettings class for managing chatbot configuration
 export class ChatbotSettings {
@@ -215,6 +231,8 @@ export class ChatbotAPI {
         let {protocol, endpoint, effectiveModel: model, apiKey} = this._settings;
         if (!protocol)
             return {content: null, error: 'Invalid provider'};
+        if (protocol === PROTOCOL_CLAUDE_CODE)
+            return this._askClaudeCode(model, messages, {tools, system}, signal);
         if (!endpoint)
             return {content: null, error: 'Invalid endpoint URL'};
 
@@ -233,6 +251,56 @@ export class ChatbotAPI {
             return parseResponse(protocol, status, text, model);
         } catch (e) {
             return {content: null, error: e.message};
+        }
+    }
+
+    // The `claude` command of the user answers, with the sign-in it has.
+    // Praya never sees that sign-in.
+    async _askClaudeCode(model, messages, options, signal) {
+        let program = findClaudeCode();
+        if (!program)
+            return {content: null, error: 'Claude Code was not found'};
+
+        let proc;
+        let timeout = 0;
+        let forget = () => {};
+        try {
+            let {args, input} = buildCliRequest(model, messages, options);
+            let launcher = new Gio.SubprocessLauncher({
+                flags: Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE |
+                    Gio.SubprocessFlags.STDERR_PIPE,
+            });
+            // So that the hook of Praya does not show it among the agents
+            launcher.setenv('PRAYA_CHAT', '1', true);
+            // A folder of its own: no project, so none of its instructions
+            let folder = GLib.build_filenamev([GLib.get_user_cache_dir(), 'praya', 'claude-code']);
+            GLib.mkdir_with_parents(folder, 0o700);
+            launcher.set_cwd(folder);
+            proc = launcher.spawnv([program, ...args]);
+
+            forget = signal?.onStop(() => proc.force_exit()) ?? (() => {});
+            timeout = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, REQUEST_TIMEOUT_SECONDS, () => {
+                timeout = 0;
+                proc.force_exit();
+                return GLib.SOURCE_REMOVE;
+            });
+            let [stdout, stderr] = await new Promise((resolve, reject) => {
+                proc.communicate_utf8_async(input, null, (p, result) => {
+                    try {
+                        let [, out, err] = p.communicate_utf8_finish(result);
+                        resolve([out, err]);
+                    } catch (e) {
+                        reject(e);
+                    }
+                });
+            });
+            return parseCliResponse(proc.get_successful(), stdout ?? '', stderr ?? '', model);
+        } catch (e) {
+            return {content: null, error: e.message};
+        } finally {
+            forget();
+            if (timeout)
+                GLib.source_remove(timeout);
         }
     }
 

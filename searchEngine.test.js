@@ -82,3 +82,22 @@ test('the engine order covers every preset plus custom', () => {
     assert.ok(SEARCH_ENGINE_ORDER.includes(CUSTOM_SEARCH_ENGINE));
     assert.ok(SEARCH_ENGINE_ORDER.includes(DEFAULT_SEARCH_ENGINE));
 });
+
+test('typedAddress: a typed website is opened, the rest is searched for', async () => {
+    const { typedAddress } = await import('./searchEngine.js');
+    assert.equal(typedAddress('google.com'), 'https://google.com');
+    assert.equal(typedAddress('  Docs.GTK.org/gtk4/?q=1#top '), 'https://Docs.GTK.org/gtk4/?q=1#top');
+    assert.equal(typedAddress('blankonlinux.id'), 'https://blankonlinux.id');
+    assert.equal(typedAddress('http://example.com/a b'.replace(' ', '%20')), 'http://example.com/a%20b');
+    assert.equal(typedAddress('https://example.com'), 'https://example.com');
+    assert.equal(typedAddress('localhost:3000/admin'), 'http://localhost:3000/admin');
+    assert.equal(typedAddress('192.168.1.1'), 'http://192.168.1.1');
+    assert.equal(typedAddress('example.com:8080'), 'https://example.com:8080');
+    // A domain whose ending is also that of files, when it is clearly no file
+    assert.equal(typedAddress('github.md/readme'), 'https://github.md/readme');
+
+    for (let text of ['', 'google', 'google com', 'open google.com', 'notes.md', 'report.pdf',
+        'photo.JPG', 'archive.tar.gz', '1.2.3', '300.1.1.1', '1.2.3.4.5', 'a@b.com',
+        'v2.0', 'foo..com', '-a.com', 'a.b-', '.com', 'com.', 'ftp://x.com', 'file.c', null])
+        assert.equal(typedAddress(text), null, String(text));
+});
