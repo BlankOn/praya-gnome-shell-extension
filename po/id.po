@@ -876,6 +876,15 @@ msgstr "Obrolan sebelumnya"
 msgid "No past chats"
 msgstr "Belum ada obrolan sebelumnya"
 
+msgid "Remove all past chats"
+msgstr "Hapus semua obrolan sebelumnya"
+
+msgid "Remove all past chats?"
+msgstr "Hapus semua obrolan sebelumnya?"
+
+msgid "Remove All"
+msgstr "Hapus Semua"
+
 msgid "Autonomous"
 msgstr "Otonom"
 

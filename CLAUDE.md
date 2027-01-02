@@ -165,12 +165,20 @@ and the left Super key always open the menu.
   mail), which wait for the user whatever the mode. Such a tool can name an
   `alternative` that the user picks instead ("Open as Draft"). Each call of the model must get a result in
   the history, also when stopped or denied, or the provider refuses the chat.
+  A model of Anthropic also refuses its earlier thoughts once the instructions
+  or the tools are not what they were: so nothing in `getSystemPrompt()` may
+  change while a chat goes on, and the time goes with each message instead
+  (`getStamp`). Where they changed all the same (tools turned on or off), the
+  thoughts are taken out and it is asked again (`dropThinking()` in
+  `chatbotEndpoint.js`).
 - **`chatHistory.js`**: pure, tested: the past chats (50 at most) as kept in
   `~/.local/state/praya/chats.json`, which only the user can read. A chat is
   kept whenever it has answered; `ChatHistoryFile` in `chatbot.js` writes it.
   The chat used last is gone on with after logging in (`chatToResume()`); a
   new one only starts when the user asks for it. The view shows the last 20
   messages, and 20 more each time it is scrolled to the top (`_showOlder()`).
+  The list of past chats has a button that removes them all, after a question
+  (`_askToClear()`): the open chat goes too, and a new one takes its place.
 - **`chatTools.js`**: the D-Bus client of the tools. They run in
   **praya-service** (its service `tools`: internet search, terminal, GNOME desktop, the calendars of GNOME (with a Google Meet link
   for a new event in a calendar of a Google account) and its to-do lists,
@@ -239,9 +247,15 @@ The model is chosen in the bar of the input (`chooseModel()`), which writes
 `chatbot.json`: among those of every provider that is set up
 (`modelChoices()`), as each provider keeps its own key. When a provider
 retires a model, replace it in `PROVIDERS` (also in `praya-preferences.py`)
-and add it to `RETIRED_MODELS` in both, so that a kept choice moves on. The voice input is
+and add it to `RETIRED_MODELS` in both, so that a kept choice moves on. The
+provider "OpenCode" lists the free models of OpenCode, DeepSeek first: only
+those of the OpenAI protocol, and none its documentation says not to give
+personal data (`https://opencode.ai/docs/zen/`). These change often. The
+provider "OpenRouter" lists a few of the models of
+`https://openrouter.ai/api/v1/models`, which needs no key to read: those that
+cost nothing first. The voice input is
 locked in the preferences while OpenAI has no key (`canTranscribe()`). A part of an answer can be selected and copied, with the popup
-or Ctrl+C.
+or Ctrl+C. Ctrl and a click open a link of an answer.
 
 What a tool is going to do is shown in full and as plain text
 (`revealHidden()`), never as markup. Answer buttons do nothing in their first

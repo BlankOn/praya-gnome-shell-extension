@@ -19,6 +19,8 @@ import { _ } from './translations.js';
 import { parseChats, removeChat, saveChat, serializeChats } from './chatHistory.js';
 import {
     PROVIDERS,
+    dropThinking,
+    isChangedPromptError,
     resolveApiKey,
     resolveModel,
     resolveEndpoint,
@@ -274,12 +276,20 @@ export class ChatbotAPI {
             return {content: null, error: `Invalid endpoint URL: ${e.message}`};
         }
 
-        // The images of the messages are files: read for the request
-        let {headers, body} = buildRequest(
-            protocol, model, apiKey, new ChatImages().resolve(messages), {tools, system});
-        try {
+        let send = async () => {
+            // The images of the messages are files: read for the request
+            let {headers, body} = buildRequest(
+                protocol, model, apiKey, new ChatImages().resolve(messages), {tools, system});
             let {status, text} = await this._post(uri, headers, body, signal);
             return parseResponse(protocol, status, text, model);
+        };
+        try {
+            let answer = await send();
+            // The thoughts in the history were thought with other instructions
+            // or tools than there are now: without them it goes on
+            if (isChangedPromptError(answer.error) && !signal?.stopped && dropThinking(messages))
+                answer = await send();
+            return answer;
         } catch (e) {
             return {content: null, error: e.message};
         }
@@ -451,7 +461,9 @@ export class ChatbotAPI {
                     });
             });
             let text = new TextDecoder('utf-8').decode(bytes.get_data() ?? new Uint8Array());
-            return {status: message.get_status(), text};
+            // Not get_status(): that fails for a status libsoup has no name
+            // for, as 429 (too many requests)
+            return {status: message.status_code, text};
         } finally {
             forget();
         }
@@ -495,6 +507,13 @@ export class ChatHistoryFile {
         this._chats = removeChat(this.chats, id);
         this._write();
         // Its images are of no use any more
+        new ChatImages().prune(this._chats);
+    }
+
+    /** Remove all of them. */
+    clear() {
+        this._chats = [];
+        this._write();
         new ChatImages().prune(this._chats);
     }
 
@@ -673,10 +692,10 @@ export class ChatImages {
                 }
             });
         });
-        if (message.get_status() === 404 || message.get_status() === 410)
+        if (message.status_code === 404 || message.status_code === 410)
             throw new Error(_('Image not found'));
-        if (message.get_status() !== 200)
-            throw new Error(`HTTP ${message.get_status()}`);
+        if (message.status_code !== 200)
+            throw new Error(`HTTP ${message.status_code}`);
         let data = bytes.get_data() ?? new Uint8Array();
         if (data.length === 0 || data.length > MAX_DOWNLOAD_BYTES)
             throw new Error('The image is too big');

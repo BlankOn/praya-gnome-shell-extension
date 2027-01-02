@@ -21,7 +21,7 @@ const calls = (...toolCalls) => ({
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
 // @replies: what the model says, in order; a function gets the request
-function create({ replies, tools = [TERMINAL, READ, MCP], errors = [], run, onWaiting, onIdle, saved, isAutonomous } = {}) {
+function create({ replies, tools = [TERMINAL, READ, MCP], errors = [], run, onWaiting, onIdle, saved, isAutonomous, getStamp } = {}) {
     let log = { asked: [], called: [] };
     let session = new ChatSession({
         ask: async (request, signal) => {
@@ -35,6 +35,7 @@ function create({ replies, tools = [TERMINAL, READ, MCP], errors = [], run, onWa
             return run ? run(name, args, signal) : { content: `ran ${name}`, isError: false };
         },
         getSystem: () => 'SYSTEM',
+        getStamp,
         onWaiting,
         onIdle,
         saved,
@@ -52,6 +53,21 @@ test('a question and its answer', async () => {
     assert.equal(session.busy, false);
     assert.equal(log.asked[0].system, 'SYSTEM');
     assert.deepEqual(log.asked[0].messages, [{ role: 'user', content: 'Hi' }]);
+});
+
+test('the time goes with each message, as it was when that was sent', async () => {
+    let times = ['Monday 09:00', 'Monday 09:05'];
+    let { session, log } = create({
+        replies: [{ content: 'One', error: null }, { content: 'Two', error: null }],
+        getStamp: () => times.shift(),
+    });
+    await session.send('First');
+    await session.send('Second');
+    // What the model gets: the first message keeps its own time
+    assert.deepEqual(log.asked[1].messages.filter(m => m.role === 'user').map(m => m.content),
+        ['[Monday 09:00]\nFirst', '[Monday 09:05]\nSecond']);
+    // What the user sees is what they wrote
+    assert.deepEqual(session.items.filter(i => i.type === 'user').map(i => i.text), ['First', 'Second']);
 });
 
 test('no instructions when there are no tools', async () => {

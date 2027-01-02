@@ -1,3 +1,18 @@
+praya-gnome-shell-extension (0.1.63-1) sinambung; urgency=medium
+
+  * AI chat: the provider "OpenCode", with the free models of OpenCode,
+    DeepSeek first. And the provider "OpenRouter", its free models
+    first.
+  * AI chat: a button in the list of past chats removes them all, after a
+    question.
+  * AI chat: a model of Anthropic no longer fails with an error about a
+    thinking block of a different conversation, once a minute had passed.
+  * AI chat: Ctrl and a click open a link of an answer.
+  * AI chat: show what the server says when it refuses for too many
+    requests (429), which failed with an error about the status.
+
+ -- BlankOn Linux <blankon-dev@googlegroups.com>  Sat, 02 Jan 2027 23:23:23 +0700
+
 praya-gnome-shell-extension (0.1.62-1) sinambung; urgency=medium
 
   * Next Gen Praya Preview: the banner of a notification grows out of the

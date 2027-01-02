@@ -52,16 +52,18 @@ export class ChatSession {
      * @param {Function} o.callTool - async (id, name, arguments, signal) to
      *   {content, isError}
      * @param {Function} o.getSystem - () to the instructions, when it has tools
+     * @param {Function} [o.getStamp] - () to the time now, for the model
      * @param {Function} [o.onWaiting] - called when the user has to agree
      * @param {Function} [o.onIdle] - called when it has answered a message
      * @param {object} [o.saved] - {items, history} of one to go on with
      * @param {Function} [o.isAutonomous] - whether tools run without asking
      */
-    constructor({ ask, listTools, callTool, getSystem, onWaiting, onIdle, saved, isAutonomous }) {
+    constructor({ ask, listTools, callTool, getSystem, getStamp, onWaiting, onIdle, saved, isAutonomous }) {
         this._ask = ask;
         this._listTools = listTools;
         this._callTool = callTool;
         this._getSystem = getSystem;
+        this._getStamp = getStamp;
         this._onWaiting = onWaiting;
         this._onIdle = onIdle;
         this._isAutonomous = isAutonomous;
@@ -103,8 +105,12 @@ export class ChatSession {
             return;
         let signal = this._signal = new StopSignal();
         this._add({ type: 'user', text, ...images.length ? { images: [...images] } : {} });
+        // The time goes with the message, where it stays as it is: in the
+        // instructions it would change them from one request to the next
+        let stamp = this._getStamp?.();
         this._history.push({
-            role: 'user', content: text, ...images.length ? { images: [...images] } : {},
+            role: 'user', content: stamp ? `[${stamp}]\n${text}` : text,
+            ...images.length ? { images: [...images] } : {},
         });
         this._setBusy(true);
         try {
