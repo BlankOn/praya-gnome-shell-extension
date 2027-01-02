@@ -34,7 +34,7 @@ import {
 const SCREEN_FLASH_MS = 250;
 import { ChatSession } from './chatSession.js';
 import {
-    callTool, discardRecording, getSystemPrompt, listTools, startRecording, stopRecording,
+    callTool, discardRecording, getSystemPrompt, getTimeStamp, listTools, startRecording, stopRecording,
 } from './chatTools.js';
 import { ChatWindow } from './chatWindow.js';
 import { connectClickHandler, enableTouchScroll, lockHorizontalScroll } from './touch-helper.js';
@@ -3944,6 +3944,7 @@ class PrayaIndicator extends PanelMenu.Button {
                 listTools: () => this._listChatTools(),
                 callTool: (id, name, args, signal) => this._callChatTool(api, id, name, args, signal),
                 getSystem: () => getSystemPrompt(this._chatbotSettings.toolSourcesOff),
+                getStamp: () => getTimeStamp(),
                 onWaiting: () => this._onChatWaiting(),
                 onIdle: () => this._onChatIdle(),
                 isAutonomous: () => this._chatbotSettings.autonomous,
@@ -4301,6 +4302,15 @@ class PrayaIndicator extends PanelMenu.Button {
         return !open;
     }
 
+    // All of them, the one that is open too: a new one takes its place
+    _clearPastChats() {
+        this._chatSession?.destroy();
+        this._chatSession = null;
+        this._chatSource?.destroy();
+        this._getChatHistory().clear();
+        this._chatWindow?.setSession(this._getChatSession());
+    }
+
     _openChat({ from = null, message = '' } = {}) {
         if (this._chatWindow?.isOpen)
             return;
@@ -4349,6 +4359,7 @@ class PrayaIndicator extends PanelMenu.Button {
                     list: () => this._getChatHistory().chats,
                     open: id => this._switchChat(this._getChatHistory().get(id)),
                     remove: id => this._removePastChat(id),
+                    clear: () => this._clearPastChats(),
                 },
                 voice: this._getChatVoice(),
                 pressesTold: () => !!this._chatKeyPresses,

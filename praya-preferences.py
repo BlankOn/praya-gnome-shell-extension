@@ -71,6 +71,27 @@ PROVIDERS = {
         'protocol': 'openai',
         'models': ['deepseek-flash', 'deepseek-v4-pro'],
     },
+    # The free models of OpenCode, see chatbotEndpoint.js
+    'opencode': {
+        'name': 'OpenCode',
+        'protocol': 'openai',
+        'models': [
+            'deepseek-v4.1-flash-free', 'big-pickle', 'mimo-v2.6-flash-free',
+            'hy4-flash-free', 'flint-v1.1-free', 'tidepool-alpha-free',
+            'iceman-free',
+        ],
+    },
+    'openrouter': {
+        'name': 'OpenRouter',
+        'protocol': 'openai',
+        'models': [
+            'openrouter/free', 'z-ai/glm-5.3:free',
+            'google/gemma-4-31b-it:free', 'recursive/flint-v1.1:free',
+            'deepseek/deepseek-v4.1-flash', 'anthropic/claude-sonnet-5.6',
+            'anthropic/claude-opus-5.6', 'openai/gpt-6.3-astra',
+            'google/gemini-4-neon', 'x-ai/grok-4.7', 'openrouter/auto',
+        ],
+    },
     # The `claude` command of the user, with the sign-in it has. No key.
     'claude-code': {
         'name': 'Claude Code (experimental)',

@@ -6,6 +6,16 @@ praya-gnome-shell-extension (0.1.62-1) sinambung; urgency=medium
   * Taskbar: the windows of the workspace that was left no longer show for
     a moment when a switch of workspaces ends.
   * About Praya: credits for the work of others that was taken in.
+  * AI chat: the provider "OpenCode", with the free models of OpenCode,
+    DeepSeek first. And the provider "OpenRouter", its free models
+    first.
+  * AI chat: a button in the list of past chats removes them all, after a
+    question.
+  * AI chat: a model of Anthropic no longer fails with an error about a
+    thinking block of a different conversation, once a minute had passed.
+  * AI chat: Ctrl and a click open a link of an answer.
+  * AI chat: show what the server says when it refuses for too many
+    requests (429), which failed with an error about the status.
 
  -- BlankOn Linux <blankon-dev@googlegroups.com>  Sat, 02 Jan 2027 21:27:04 +0700
 

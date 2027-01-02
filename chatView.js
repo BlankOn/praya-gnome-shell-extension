@@ -118,9 +118,7 @@ class PrayaMessageText extends St.Label {
         }
         // Seen on its way to the text, which selects with the pointer
         this.connect('captured-event', (_actor, event) => {
-            if (links.length > 0)
-                this._onEvent(event);
-            return Clutter.EVENT_PROPAGATE;
+            return links.length > 0 ? this._onEvent(event) : Clutter.EVENT_PROPAGATE;
         });
         // What is selected changes while the pointer is dragged: looked at
         // once its button is up again. The text keeps the events of that to
@@ -159,16 +157,19 @@ class PrayaMessageText extends St.Label {
         return null;
     }
 
+    // Ctrl and a click open a link; a click alone selects text. Done when the
+    // button goes down: the text keeps its release to itself.
     _onEvent(event) {
-        const type = event.type();
-        if (type === Clutter.EventType.BUTTON_PRESS && event.get_button() === 1) {
-            this._pressed = this._linkAt(event);
-        } else if (type === Clutter.EventType.BUTTON_RELEASE) {
-            const url = this._linkAt(event);
-            if (url && url === this._pressed)
-                openLink(url);
-            this._pressed = null;
-        }
+        if (event.type() !== Clutter.EventType.BUTTON_PRESS || event.get_button() !== 1 ||
+            !(event.get_state() & Clutter.ModifierType.CONTROL_MASK))
+            return Clutter.EVENT_PROPAGATE;
+        const url = this._linkAt(event);
+        if (!url)
+            return Clutter.EVENT_PROPAGATE;
+        // Ctrl can be the key of the chat: it was not held to talk
+        this._chatView()?.ignoreHold();
+        openLink(url);
+        return Clutter.EVENT_STOP;
     }
 
     _linkAt(event) {
@@ -258,7 +259,8 @@ class PrayaChatView extends St.BoxLayout {
      * @param {number} o.height
      * @param {Function} o.onClose - to end the conversation
      * @param {Function} o.onNew - to start another one
-     * @param {object} o.history - of the past ones: {list(), open(id), remove(id)}
+     * @param {object} o.history - of the past ones: {list(), open(id), remove(id),
+     *   clear()}
      */
     _init({ session, settings, width, height, onClose, onNew, history, voice, images, onKeyTap, pressesTold }) {
         super._init({
@@ -567,6 +569,11 @@ class PrayaChatView extends St.BoxLayout {
         this._tapCloses = closes;
     }
 
+    /** The key that is held now is for something else. */
+    ignoreHold() {
+        this._holdBlocked = true;
+    }
+
     _pollHold() {
         if (!this.mapped && !this._holdStart)
             return;
@@ -813,6 +820,16 @@ class PrayaChatView extends St.BoxLayout {
             header.add_child(it);
             return it;
         };
+        // Only with the past chats on the screen, see _showHistory()
+        this._clearButton = new St.Button({
+            style_class: 'praya-chat-close',
+            child: new St.Icon({ icon_name: 'edit-clear-all-symbolic', style_class: 'praya-chat-icon' }),
+            accessible_name: _('Remove all past chats'),
+            can_focus: true,
+            visible: false,
+        });
+        this._clearButton.connect('clicked', () => this._askToClear());
+        header.add_child(this._clearButton);
         button('new', _('New chat'), () => onNew());
         this._historyButton = button('history', _('Past chats'),
             () => this._showHistory(!this._historyView));
@@ -826,10 +843,18 @@ class PrayaChatView extends St.BoxLayout {
     _showHistory(show) {
         this._historyView?.destroy();
         this._historyView = null;
+        this._clearPopup = null;
+        this._clearButton.visible = false;
         this._scrollView.visible = !show;
         this._input.visible = !show;
         if (show) {
-            this._historyView = new St.ScrollView({
+            // The list, and over it the question before all are removed
+            this._historyView = new St.Widget({
+                layout_manager: new Clutter.BinLayout(),
+                x_expand: true,
+                y_expand: true,
+            });
+            const scroll = new St.ScrollView({
                 style_class: 'praya-chat-scroll',
                 hscrollbar_policy: St.PolicyType.NEVER,
                 vscrollbar_policy: St.PolicyType.AUTOMATIC,
@@ -838,24 +863,80 @@ class PrayaChatView extends St.BoxLayout {
                 y_expand: true,
                 clip_to_allocation: true,
             });
-            lockHorizontalScroll(this._historyView);
-            enableTouchScroll(this._historyView);
+            lockHorizontalScroll(scroll);
+            enableTouchScroll(scroll);
             const list = column({ style_class: 'praya-chat-history' });
             const centre = new St.Viewport({
                 layout_manager: new CentredLayout(this._columnWidth),
                 x_expand: true,
             });
             centre.add_child(list);
-            this._historyView.set_child(centre);
+            scroll.set_child(centre);
+            this._historyView.add_child(scroll);
             this.insert_child_above(this._historyView, this._scrollView);
             this._fillHistory(list);
         }
         this.focusInput();
     }
 
+    // Asks before all past chats are removed: they do not come back
+    _askToClear() {
+        if (!this._historyView || this._clearPopup)
+            return;
+        const popup = new St.Widget({
+            style_class: 'praya-chat-confirm',
+            layout_manager: new Clutter.BinLayout(),
+            reactive: true,
+            x_expand: true,
+            y_expand: true,
+        });
+        const close = () => {
+            if (this._clearPopup === popup)
+                this._clearPopup = null;
+            popup.destroy();
+        };
+        // A click beside the question takes it back
+        popup.connect('button-release-event', () => {
+            close();
+            return Clutter.EVENT_STOP;
+        });
+        const card = column({
+            style_class: 'praya-chat-confirm-card',
+            reactive: true,
+            x_expand: true,
+            y_expand: true,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        card.connect('button-release-event', () => Clutter.EVENT_STOP);
+        card.add_child(new St.Label({
+            text: _('Remove all past chats?'), style_class: 'praya-chat-text',
+        }));
+        const answers = new St.BoxLayout({
+            style_class: 'praya-chat-answers', x_align: Clutter.ActorAlign.END,
+        });
+        const answer = (label, styleClass, action) => {
+            const it = new St.Button({
+                label, style_class: `praya-chat-answer ${styleClass}`, can_focus: true,
+            });
+            it.connect('clicked', action);
+            answers.add_child(it);
+            return it;
+        };
+        const cancel = answer(_('Cancel'), '', close);
+        // Puts a new conversation in the place of this view
+        answer(_('Remove All'), 'praya-chat-answer-danger', () => this._history.clear());
+        card.add_child(answers);
+        popup.add_child(card);
+        this._historyView.add_child(popup);
+        this._clearPopup = popup;
+        cancel.grab_key_focus();
+    }
+
     _fillHistory(list) {
         list.destroy_all_children();
         const chats = this._history.list();
+        this._clearButton.visible = chats.length > 0;
         if (chats.length === 0) {
             list.add_child(new St.Label({
                 text: _('No past chats'), style_class: 'praya-chat-thinking',

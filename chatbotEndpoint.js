@@ -63,6 +63,34 @@ export const PROVIDERS = {
         models: ['deepseek-flash', 'deepseek-v4-pro'],
         endpoint: 'https://api.deepseek.com/chat/completions'
     },
+    // The models OpenCode gives for free, with a key of its Console. Only
+    // those that speak this protocol, and none that its documentation says
+    // not to give personal data: the chat can read mail and contacts.
+    opencode: {
+        name: 'OpenCode',
+        protocol: 'openai',
+        models: [
+            'deepseek-v4.1-flash-free', 'big-pickle', 'mimo-v2.6-flash-free',
+            'hy4-flash-free', 'flint-v1.1-free', 'tidepool-alpha-free',
+            'iceman-free',
+        ],
+        endpoint: 'https://opencode.ai/inference/openai/v1/chat/completions'
+    },
+    // Many makers behind one key. A few of its models, those that cost
+    // nothing first: with the first one OpenRouter chooses among all of
+    // those, with the last one among all it has.
+    openrouter: {
+        name: 'OpenRouter',
+        protocol: 'openai',
+        models: [
+            'openrouter/free', 'z-ai/glm-5.3:free',
+            'google/gemma-4-31b-it:free', 'recursive/flint-v1.1:free',
+            'deepseek/deepseek-v4.1-flash', 'anthropic/claude-sonnet-5.6',
+            'anthropic/claude-opus-5.6', 'openai/gpt-6.3-astra',
+            'google/gemini-4-neon', 'x-ai/grok-4.7', 'openrouter/auto',
+        ],
+        endpoint: 'https://openrouter.ai/api/v1/chat/completions'
+    },
     // Experimental. Its models are the names Claude Code gives the newest ones.
     'claude-code': {
         name: 'Claude Code (experimental)',
@@ -391,6 +419,41 @@ function errorMessage(data) {
     if (typeof data.detail === 'string')
         return data.detail;
     return '';
+}
+
+/**
+ * Whether Anthropic refused the thoughts of the model in the history: they
+ * only count with the instructions and tools they were thought with, and
+ * those have changed since (tools turned on or off, another version of
+ * Praya).
+ *
+ * @param {string} text - the error
+ * @returns {boolean}
+ */
+export function isChangedPromptError(text) {
+    return /bound to a different conversation|Invalid `signature` in `thinking`/.test(String(text ?? ''));
+}
+
+/**
+ * Take the thoughts of the model out of the history, for good: the answer
+ * to isChangedPromptError(). What it said and which tools it called stays.
+ *
+ * @param {object[]} messages - the history of the chat, which is changed
+ * @returns {boolean} whether there were any
+ */
+export function dropThinking(messages) {
+    let dropped = false;
+    for (let m of messages || []) {
+        let blocks = m.native?.protocol === PROTOCOL_ANTHROPIC ? m.native.content : null;
+        if (!Array.isArray(blocks))
+            continue;
+        let kept = blocks.filter(b => b?.type !== 'thinking' && b?.type !== 'redacted_thinking');
+        if (kept.length !== blocks.length) {
+            m.native.content = kept;
+            dropped = true;
+        }
+    }
+    return dropped;
 }
 
 /**

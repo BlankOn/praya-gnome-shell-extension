@@ -43,6 +43,25 @@ test('every provider has a known protocol', () => {
     }
 });
 
+test('OpenCode gives its free models, DeepSeek first', () => {
+    const { opencode } = PROVIDERS;
+    assert.equal(opencode.protocol, PROTOCOL_OPENAI);
+    assert.equal(opencode.models[0], 'deepseek-v4.1-flash-free');
+    assert.equal(resolveEndpoint({ provider: 'opencode' }, 'opencode'),
+        'https://opencode.ai/inference/openai/v1/chat/completions');
+});
+
+test('OpenRouter is asked at its own address', () => {
+    const { openrouter } = PROVIDERS;
+    assert.equal(openrouter.protocol, PROTOCOL_OPENAI);
+    // Those that cost nothing come first
+    assert.equal(openrouter.models[0], 'openrouter/free');
+    const free = openrouter.models.map(m => m.endsWith(':free') || m === 'openrouter/free');
+    assert.equal(free.lastIndexOf(true), free.indexOf(false) - 1);
+    assert.equal(resolveEndpoint({ provider: 'openrouter' }, 'openrouter'),
+        'https://openrouter.ai/api/v1/chat/completions');
+});
+
 test('custom providers exist for both protocols', () => {
     assert.ok(isCustomProvider('openai-compatible'));
     assert.ok(isCustomProvider('anthropic-compatible'));
@@ -685,4 +704,28 @@ test('Claude Code is told which images it can look at', async () => {
 
     assert.equal(m.cliMcpConfig('/s.py', '/t', '/c', '/i.json').mcpServers.praya.env.PRAYA_CHAT_IMAGES,
         '/i.json');
+});
+
+test('thoughts that no longer count are taken out of the history', async () => {
+    const m = await import('./chatbotEndpoint.js');
+    assert.ok(m.isChangedPromptError('messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation.'));
+    assert.ok(!m.isChangedPromptError('Overloaded'));
+    assert.ok(!m.isChangedPromptError(null));
+
+    let call = { type: 'tool_use', id: 'a', name: 'x', input: {} };
+    let history = [
+        { role: 'user', content: 'Hi' },
+        { role: 'assistant', content: '', toolCalls: [{ id: 'a', name: 'x', arguments: {} }],
+            native: { protocol: m.PROTOCOL_ANTHROPIC, model: 's', content: [
+                { type: 'thinking', thinking: '', signature: 'sig' }, { type: 'redacted_thinking', data: 'd' },
+                { type: 'text', text: 'Looking' }, call] } },
+        { role: 'tool', id: 'a', content: 'ok' },
+        { role: 'assistant', content: '', toolCalls: [], native: { protocol: m.PROTOCOL_OPENAI, model: 'g', reasoning: 'r' } },
+    ];
+    assert.equal(m.dropThinking(history), true);
+    assert.deepEqual(history[1].native.content, [{ type: 'text', text: 'Looking' }, call]);
+    assert.equal(history[3].native.reasoning, 'r');
+    // Nothing left to take out: asking again would fail the same way
+    assert.equal(m.dropThinking(history), false);
+    assert.equal(m.dropThinking(null), false);
 });

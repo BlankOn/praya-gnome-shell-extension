@@ -103,15 +103,23 @@ const SOURCE_NAMES = {
     updates: 'System Updates',
 };
 
+/** The time for the model, which goes with each message: see getSystemPrompt(). */
+export function getTimeStamp() {
+    return GLib.DateTime.new_now_local().format('%A %-d %B %Y, %H:%M');
+}
+
 /**
  * @param {string[]} [off] - the kinds of tools that are turned off
  */
 export function getSystemPrompt(off = []) {
-    let now = GLib.DateTime.new_now_local();
+    // Nothing in here may change while a chat goes on, as the time would: a
+    // model of Anthropic refuses its earlier thoughts with other instructions
     return [
         'You are the assistant of the GNOME desktop on the computer of the user, and can use tools on it.',
         `The user is ${GLib.get_user_name()}, with home directory ${GLib.get_home_dir()}, ` +
-        `on ${GLib.get_os_info('PRETTY_NAME') ?? 'Linux'}. It is ${now.format('%A %-d %B %Y, %H:%M')}.`,
+        `on ${GLib.get_os_info('PRETTY_NAME') ?? 'Linux'}.`,
+        'Each message of the user starts with the time it was sent, between [ and ]: that is ' +
+        'not something they wrote, so do not repeat it. The last one is the time now.',
         'When you do not know something, or it may have changed since you were trained, ' +
         'look it up with web_search if you have it (and read a result with fetch_page when its ' +
         'summary is not enough) before you answer, and give the links you used. ' +
@@ -127,7 +135,7 @@ export function getSystemPrompt(off = []) {
         'Ask only when several fit equally well, and then name them.',
         'For what is planned, meetings and appointments use the calendar tools when you have ' +
         'them: look at the events before you change or remove one, and work out days such ' +
-        'as "tomorrow" from the date above.',
+        'as "tomorrow" from the time of the last message.',
         ...off.length ? [
             `These tools exist but are turned off: ${off.map(source => SOURCE_NAMES[source] ?? source).join(', ')}. ` +
             'When what is asked needs one of them, do not work around it with other tools and ' +
