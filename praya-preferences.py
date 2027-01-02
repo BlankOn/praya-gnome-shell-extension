@@ -218,7 +218,7 @@ DEFAULT_CHATBOT_CONFIG = {
     'customEndpoints': {},
     # What the AI may use on this computer: nothing, unless turned on.
     'tools': {'web': False, 'terminal': False, 'gnome': False, 'calendar': False,
-              'mcp': False},
+              'contacts': False, 'mail': False, 'updates': False, 'mcp': False},
     # Whether those run without asking the user each time.
     'autonomous': False,
     # Whether the chat can be spoken to: it needs a key of OpenAI.
@@ -241,7 +241,10 @@ AI_TOOLS = (
     ('web', 'Internet Search'),
     ('terminal', 'Terminal'),
     ('gnome', 'GNOME Desktop'),
-    ('calendar', 'Calendar'),
+    ('calendar', 'Calendar and Tasks'),
+    ('contacts', 'Contacts'),
+    ('mail', 'Mail'),
+    ('updates', 'System Updates'),
 )
 
 
@@ -1302,7 +1305,9 @@ class PrayaPreferencesWindow(Adw.ApplicationWindow):
         tools = self._chatbot.get('tools')
         tools = tools if isinstance(tools, dict) else {}
         titles = {'Internet Search': _('Internet Search'), 'Terminal': _('Terminal'),
-                  'GNOME Desktop': _('GNOME Desktop'), 'Calendar': _('Calendar')}
+                  'GNOME Desktop': _('GNOME Desktop'),
+                  'Calendar and Tasks': _('Calendar and Tasks'), 'Contacts': _('Contacts'),
+                  'Mail': _('Mail'), 'System Updates': _('System Updates')}
         for key, title in AI_TOOLS:
             row = Adw.SwitchRow(title=titles[title])
             row.set_active(tools.get(key) is True)

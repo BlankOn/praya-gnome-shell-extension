@@ -50,6 +50,24 @@ class DescribeTest(unittest.TestCase):
 
     def test_ends(self):
         self.assertEqual(describe('Stop')['state'], 'done')
+        self.assertEqual(describe('Stop', background_tasks=[])['state'], 'done')
+        self.assertEqual(describe('Stop', background_tasks='nonsense')['state'], 'done')
+
+    def test_a_turn_that_ends_with_work_in_the_background(self):
+        # Claude Code goes on by itself when that ends: it is not done yet
+        props = describe('Stop', background_tasks=[
+            {'id': '1', 'type': 'shell', 'status': 'completed', 'description': 'old'},
+            {'id': '2', 'type': 'shell', 'status': 'running', 'description': 'Build the stage',
+             'command': 'make'}])
+        self.assertEqual(props, {'state': 'running', 'activity': 'background',
+                                 'detail': 'Build the stage'})
+        # Whatever it calls what still runs, and without a description
+        props = describe('Stop', background_tasks=[{'type': 'subagent', 'status': 'in_progress'}])
+        self.assertEqual((props['state'], props['detail']), ('running', ''))
+        # All of it over
+        for status in ('completed', 'failed', 'killed', 'Cancelled'):
+            self.assertEqual(describe('Stop', background_tasks=[
+                {'type': 'shell', 'status': status}])['state'], 'done', status)
         self.assertEqual(describe('Interrupt')['state'], 'idle')
         self.assertEqual(describe('StopFailure')['state'], 'error')
         self.assertEqual(describe('SessionEnd'), 'remove')

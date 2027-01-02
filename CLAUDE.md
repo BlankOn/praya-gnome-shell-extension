@@ -171,18 +171,24 @@ and the left Super key always open the menu.
   messages, and 20 more each time it is scrolled to the top (`_showOlder()`).
 - **`chatTools.js`**: the D-Bus client of the tools. They run in
   **praya-service** (its service `tools`: internet search, terminal, GNOME desktop, the calendars of GNOME (with a Google Meet link
-  for a new event in a calendar of a Google account), MCP servers
+  for a new event in a calendar of a Google account) and its to-do lists,
+  contacts, mail (reading only), system updates, MCP servers
   from `~/.config/praya/mcp.json`), never in the shell. Which are on is in
-  `chatbot.json` (`tools`), all off by default.
+  `chatbot.json` (`tools`), all off by default. A new group needs its key in
+  `toolSources` (`chatbot.js`), `SOURCE_NAMES` (`chatTools.js`) and `AI_TOOLS`
+  (`praya-preferences.py`).
 - **`chatWindow.js`**: the window: with `nextGenPreview` a big notch in the
   middle of the panel that the menu turns into (`chatWindowLayout.js`, tested),
   otherwise a card. **`chatView.js`**: what is in it.
   **`chatMarkdown.js`**: Markdown to Pango markup, pure, tested: the markup must
   always be valid, as Pango shows nothing otherwise.
 
-- **`chatLocalTools.js`**: pure, tested: the tool that the shell runs itself,
-  the search of the menu (`gnome_search_files`, through `searchProviders.js`),
-  and which tools open a window: the chat closes once the AI has answered after
+- **`chatLocalTools.js`**: pure, tested: the tools that the shell runs itself
+  (`SHELL_TOOLS`, run by `_shellToolForChat()` in `indicator.js`): the search
+  of the menu (`gnome_search_files`, through `searchProviders.js`), the
+  windows and workspaces, and a picture of the screen without the chat on it,
+  which the model gets as an image after the results (`images` of a result,
+  in `chatSession.js`). And which tools open a window: the chat closes once the AI has answered after
   one of those, or after a window showed up while a tool ran. After a
   tool that adds, changes or removes an event the calendar app is shown, on
   the day of the event.

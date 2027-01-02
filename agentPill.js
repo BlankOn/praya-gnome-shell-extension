@@ -57,6 +57,7 @@ function activityText(agent) {
         search: [_('searching %s'), _('searching')],
         web: [_('browsing %s'), _('browsing the web')],
         delegate: [_('delegating: %s'), _('delegating')],
+        background: [_('in the background: %s'), _('working in the background')],
     };
     const [withDetail, without] = texts[agent.activity] ?? ['%s', ''];
     return agent.detail ? withDetail.replace('%s', () => agent.detail) : without;

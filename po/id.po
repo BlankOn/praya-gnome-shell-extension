@@ -993,6 +993,24 @@ msgstr "Gambar tidak ditemukan"
 msgid "Open %s in the web browser"
 msgstr "Buka %s di peramban web"
 
+msgid "Calendar and Tasks"
+msgstr "Kalender dan Tugas"
+
+msgid "Contacts"
+msgstr "Kontak"
+
+msgid "Mail"
+msgstr "Surel"
+
+msgid "System Updates"
+msgstr "Pembaruan Sistem"
+
+msgid "in the background: %s"
+msgstr "di latar belakang: %s"
+
+msgid "working in the background"
+msgstr "bekerja di latar belakang"
+
 #~ msgid "Icon size"
 #~ msgstr "Ukuran ikon"
 

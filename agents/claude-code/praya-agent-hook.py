@@ -63,6 +63,21 @@ def describe_question(event):
     return None
 
 
+# How Claude Code calls a task in the background that is over
+ENDED = ('completed', 'complete', 'done', 'finished', 'failed', 'error', 'killed',
+         'stopped', 'cancelled', 'canceled', 'exited', 'timeout')
+
+
+def background(event):
+    """What still runs in the background when a turn ends: its description,
+    '' when it has none, or None when nothing runs."""
+    tasks = event.get('background_tasks')
+    for task in tasks if isinstance(tasks, list) else []:
+        if isinstance(task, dict) and text(task.get('status')).lower() not in ENDED:
+            return text(task.get('description')) or text(task.get('name')) or ''
+    return None
+
+
 def describe(event):
     """What to report for @event: properties, 'remove', or None for nothing."""
     name = event.get('hook_event_name')
@@ -98,6 +113,11 @@ def describe(event):
     if name == 'Interrupt':
         return {'state': 'idle'}
     if name == 'Stop':
+        # The turn is over, but not the work: Claude Code goes on by itself
+        # when what runs in the background ends, and then stops again
+        running = background(event)
+        if running is not None:
+            return {'state': 'running', 'activity': 'background', 'detail': running}
         return {'state': 'done'}
     if name == 'StopFailure':
         return {'state': 'error', 'activity': 'error',

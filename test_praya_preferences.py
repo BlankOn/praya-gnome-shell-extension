@@ -648,7 +648,7 @@ class McpServersTest(unittest.TestCase):
     def test_tools_are_off_by_default(self):
         self.assertEqual(prefs.DEFAULT_CHATBOT_CONFIG['tools'],
                          {'web': False, 'terminal': False, 'gnome': False, 'calendar': False,
-                          'mcp': False})
+                          'contacts': False, 'mail': False, 'updates': False, 'mcp': False})
 
 
 if __name__ == '__main__':

@@ -97,7 +97,10 @@ const SOURCE_NAMES = {
     web: 'Internet Search',
     terminal: 'Terminal',
     gnome: 'GNOME Desktop',
-    calendar: 'Calendar',
+    calendar: 'Calendar and Tasks',
+    contacts: 'Contacts',
+    mail: 'Mail',
+    updates: 'System Updates',
 };
 
 /**

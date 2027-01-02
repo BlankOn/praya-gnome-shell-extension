@@ -172,16 +172,18 @@ export class ChatbotSettings {
         return PROVIDERS[this._settings.provider]?.name ?? '';
     }
 
-    // What the AI may use: 'web', 'terminal', 'gnome' and 'mcp'. Nothing by default.
+    // What the AI may use. Nothing by default.
     get toolSources() {
         let tools = this._settings.tools;
-        return ['web', 'terminal', 'gnome', 'calendar', 'mcp'].filter(source => tools?.[source] === true);
+        return ['web', 'terminal', 'gnome', 'calendar', 'contacts', 'mail', 'updates', 'mcp']
+            .filter(source => tools?.[source] === true);
     }
 
     // What the AI could use, but is turned off: it tells the user so
     get toolSourcesOff() {
         let on = this.toolSources;
-        return ['web', 'terminal', 'gnome', 'calendar'].filter(source => !on.includes(source));
+        return ['web', 'terminal', 'gnome', 'calendar', 'contacts', 'mail', 'updates']
+            .filter(source => !on.includes(source));
     }
 
     // The models to choose from. None for a custom provider: its model is typed.

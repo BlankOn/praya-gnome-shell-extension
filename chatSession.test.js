@@ -395,3 +395,26 @@ test('images go with the message, as shown and as sent', async () => {
     assert.deepEqual(session.items[2], { type: 'user', text: 'again' });
     assert.equal(asked[1].at(-1).images, undefined);
 });
+
+test('what a tool made to look at follows the results, as an image', async () => {
+    let { session, log } = create({
+        replies: [calls(['gnome_list', {}], ['gnome_list', {}]), reply('I see it')],
+        run: (name, args) => ({ content: 'taken', isError: false, images: ['/tmp/shot.png'] }),
+    });
+    await session.send('what is on my screen?');
+    let history = log.asked[1].messages;
+    // After both results, or no provider takes the history
+    assert.deepEqual(history.map(m => m.role), ['user', 'assistant', 'tool', 'tool', 'user']);
+    assert.deepEqual(history[4].images, ['/tmp/shot.png', '/tmp/shot.png']);
+    assert.match(history[4].content, /not a message of the user/);
+    // The user sees no message they did not write
+    assert.deepEqual(types(session), ['user', 'tool:done', 'tool:done', 'assistant']);
+
+    // Not of a tool that failed
+    let failed = create({
+        replies: [calls(['gnome_list', {}]), reply('No')],
+        run: () => ({ content: 'no', isError: true, images: ['/tmp/x.png'] }),
+    });
+    await failed.session.send('look');
+    assert.deepEqual(failed.log.asked[1].messages.map(m => m.role), ['user', 'assistant', 'tool']);
+});

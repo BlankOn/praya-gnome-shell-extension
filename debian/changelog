@@ -10,6 +10,12 @@ praya-gnome-shell-extension (0.1.59-1) sinambung; urgency=medium
   * Experimental AI provider "Claude Code", which asks the claude command of
     the user instead of a server. It gets the tools of the chat as functions,
     through an MCP server that the chat starts with it.
+  * AI chat: tools for contacts, tasks, mail (reading only), system updates,
+    the pages of GNOME Settings, Wi-Fi networks, timers, windows and
+    workspaces, and a picture of the screen. They need the praya-service
+    that has them.
+  * AI agents: a Claude Code session with work in the background is shown
+    as running, not as done.
   * Search: a typed website address is offered first, to open in the browser.
   * AI chat: images of servers that refuse a client without a name are shown.
   * Next Gen Praya Preview: menus that grow out of the top bar, a floating

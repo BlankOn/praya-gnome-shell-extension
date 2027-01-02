@@ -37,8 +37,114 @@ export const SEARCH_TOOL = {
     readOnly: true,
 };
 
+const WINDOW_ID = {
+    type: 'integer',
+    description: 'The id of the window, from gnome_list_windows.',
+};
+const WORKSPACE = {
+    type: 'integer',
+    description: 'The number of the workspace, 1 for the first.',
+};
+
+/** The windows and workspaces, which only the shell can get at. */
+export const WINDOW_TOOLS = [
+    {
+        name: 'gnome_list_windows',
+        description:
+            'The windows that are open: the id, title and app of each, the workspace it ' +
+            'is on, and which one has the focus.',
+        inputSchema: { type: 'object', properties: {} },
+        readOnly: true,
+    },
+    {
+        name: 'gnome_focus_window',
+        description: 'Bring a window to the front, going to its workspace.',
+        inputSchema: { type: 'object', properties: { id: WINDOW_ID }, required: ['id'] },
+    },
+    {
+        name: 'gnome_move_window_to_workspace',
+        description: 'Move a window to another workspace.',
+        inputSchema: {
+            type: 'object',
+            properties: { id: WINDOW_ID, workspace: WORKSPACE },
+            required: ['id', 'workspace'],
+        },
+    },
+    {
+        name: 'gnome_close_window',
+        description:
+            'Close a window, as its close button does: the app may ask about what is ' +
+            'not saved.',
+        inputSchema: { type: 'object', properties: { id: WINDOW_ID }, required: ['id'] },
+        alwaysAsk: true,
+    },
+    {
+        name: 'gnome_switch_workspace',
+        description: 'Go to another workspace.',
+        inputSchema: {
+            type: 'object', properties: { workspace: WORKSPACE }, required: ['workspace'],
+        },
+    },
+].map(tool => ({ readOnly: false, alwaysAsk: false, ...tool, source: 'gnome' }));
+
+/** A picture of the screen, for the model to look at. */
+export const SCREENSHOT_TOOL = {
+    name: 'gnome_take_screenshot',
+    description:
+        'Take a picture of the whole screen, without this chat on it, and look at it: ' +
+        'for what the user points at on their screen ("what is this error?", "what is ' +
+        'wrong here?"). The picture goes to the AI provider, so only take it when the ' +
+        'user asks about what is on the screen.',
+    inputSchema: { type: 'object', properties: {} },
+    source: 'gnome',
+    readOnly: false,
+    alwaysAsk: true,
+};
+
+/** All tools that the shell runs itself. */
+export const SHELL_TOOLS = [SEARCH_TOOL, ...WINDOW_TOOLS, SCREENSHOT_TOOL];
+const SHELL_TOOL_NAMES = new Set(SHELL_TOOLS.map(tool => tool.name));
+
+/** @returns {boolean} whether the shell runs a tool itself */
+export function isShellTool(name) {
+    return SHELL_TOOL_NAMES.has(name);
+}
+
+/**
+ * @param {object[]} windows - {id, title, app, workspace (from 1, 0 for all),
+ *   focused, minimized}
+ * @param {number} workspaces - how many there are
+ * @param {number} current - the one shown, from 1
+ * @returns {string} for the model
+ */
+export function formatWindows(windows, workspaces, current) {
+    const lines = (windows ?? []).map(w => {
+        const marks = [
+            w.workspace ? `workspace ${w.workspace}` : 'on all workspaces',
+            ...w.focused ? ['has the focus'] : [],
+            ...w.minimized ? ['minimized'] : [],
+        ];
+        return `- ${short(w.title) || '(no title)'} — ${short(w.app) || 'unknown app'} ` +
+            `(${marks.join(', ')}) [id ${w.id}]`;
+    });
+    return [
+        lines.length ? lines.join('\n') : 'No window is open.',
+        `Workspace ${current} of ${workspaces} is shown.`,
+    ].join('\n');
+}
+
+/**
+ * @param {*} value - what the model gave as the number of a workspace
+ * @param {number} count - how many there are
+ * @returns {number} its index from 0, or -1 when there is none
+ */
+export function workspaceIndex(value, count) {
+    return Number.isInteger(value) && value >= 1 && value <= count ? value - 1 : -1;
+}
+
 /** Tools that put a window on the desktop, by name. */
-const OPENING = new Set(['gnome_launch_application', 'gnome_open_with_default']);
+const OPENING = new Set(['gnome_launch_application', 'gnome_open_with_default',
+    'gnome_open_settings', 'gnome_focus_window', 'gnome_switch_workspace']);
 
 /** @returns {boolean} whether a tool is one that opens a window or an app */
 export function opensWindow(name) {
