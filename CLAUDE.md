@@ -102,6 +102,8 @@ The pill in the panel that shows running AI agents. Praya only listens:
 questions are answered in the agent's own window, never in the panel.
 
 - **`agentList.js`**: pure state and ordering, tested by `agentList.test.js`.
+  What waits for the user is first, then what is running, then what ended:
+  at the top of the list, as the rightmost icon of the pill, and for its name.
 - **`agentService.js`**: the D-Bus service agents report to, and finding their
   window. It stays alive while the screen is locked, when GNOME turns
   extensions off. It saves the list in `~/.local/state/praya/agents.json` and

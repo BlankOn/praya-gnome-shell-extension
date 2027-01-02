@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    updateAgent, visibleAgents, pillAgents, nextAgent, markSeen, dismiss,
+    updateAgent, visibleAgents, pillAgents, iconAgents, nextAgent, markSeen, dismiss,
     saveAgents, restoreAgents,
     isAmbiguous, processStart, findAgentWindow,
 } from './agentList.js';
@@ -67,7 +67,7 @@ test('updateAgent: refuses nonsense', () => {
     assert.equal(agents.size, 50);
 });
 
-test('visibleAgents: who waits for the user comes first, longest first', () => {
+test('visibleAgents: who waits for the user first, then what runs, longest first', () => {
     const agents = new Map();
     updateAgent(agents, 'run', { state: 'running' }, 1);
     updateAgent(agents, 'done', { state: 'done' }, 2);
@@ -76,7 +76,7 @@ test('visibleAgents: who waits for the user comes first, longest first', () => {
     updateAgent(agents, 'bad', { state: 'error' }, 5);
     updateAgent(agents, 'idle', { state: 'idle' }, 6);
     assert.deepEqual(visibleAgents(agents).map(a => a.id),
-        ['early', 'late', 'bad', 'done', 'run']);
+        ['early', 'late', 'run', 'bad', 'done']);
 });
 
 test('markSeen: only what has ended can be seen', () => {
@@ -128,13 +128,14 @@ test('findAgentWindow: nearest ancestor, then last used', () => {
     assert.equal(findAgentWindow({ pids: [3] }, [far]), null);
 });
 
-test('pillAgents: takes turns, unless one waits for the user', () => {
+test('pillAgents: what runs takes turns, unless one waits for the user', () => {
     const agents = new Map();
     updateAgent(agents, 'a', { state: 'running' }, 1);
     updateAgent(agents, 'b', { state: 'running' }, 2);
     updateAgent(agents, 'c', { state: 'done' }, 3);
     const ids = () => pillAgents(visibleAgents(agents)).map(a => a.id);
-    assert.deepEqual(ids(), ['c', 'a', 'b']);
+    // Not the one that is done, while others go on
+    assert.deepEqual(ids(), ['a', 'b']);
     updateAgent(agents, 'c', { state: 'error' }, 4);
     assert.deepEqual(ids(), ['c']);
     updateAgent(agents, 'b', { state: 'ask' }, 5);
@@ -182,4 +183,17 @@ test('saveAgents, restoreAgents: the list after logging out', () => {
 test('restoreAgents: a damaged file', () => {
     for (const data of [null, 5, {}, { agents: 'x' }, { agents: [null, {}, { id: 3 }, { id: 'a', state: 'odd' }] }])
         assert.equal(restoreAgents(data, () => false).size, 0);
+});
+
+test('iconAgents: the first of the list is the rightmost icon', () => {
+    const agents = new Map();
+    updateAgent(agents, 'done', { state: 'done' }, 1);
+    updateAgent(agents, 'old', { state: 'done' }, 2);
+    updateAgent(agents, 'run', { state: 'running' }, 3);
+    const visible = visibleAgents(agents);
+    assert.deepEqual(visible.map(a => a.id), ['run', 'done', 'old']);
+    assert.deepEqual(iconAgents(visible, 5).map(a => a.id), ['old', 'done', 'run']);
+    // With no room for all, the last of the list go
+    assert.deepEqual(iconAgents(visible, 2).map(a => a.id), ['done', 'run']);
+    assert.deepEqual(iconAgents(visible, 0), []);
 });

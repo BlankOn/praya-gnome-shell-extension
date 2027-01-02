@@ -20,8 +20,9 @@ export const DONE = 'done';
 // restored at the next login.
 export const STOPPED = 'stopped';
 
-// What to show first. Running comes after what waits for the user.
-const ORDER = [ASK, ERROR, DONE, RUNNING, STOPPED];
+// What to show first: what waits for the user, then what is running, then
+// what ended.
+const ORDER = [ASK, RUNNING, ERROR, DONE, STOPPED];
 // What an agent can report
 const STATES = [IDLE, ASK, ERROR, DONE, RUNNING];
 
@@ -140,7 +141,22 @@ export function pillAgents(visible) {
         if (waiting.length)
             return waiting;
     }
+    // What is going on now comes before what ended
+    const running = visible.filter(agent => agent.state === RUNNING);
+    if (running.length)
+        return running;
     return unseen.length ? unseen : visible.slice(0, 1);
+}
+
+/**
+ * The agents that get an icon in the pill, from left to right: the first of
+ * the list is the rightmost, next to the name.
+ *
+ * @param {object[]} visible - from visibleAgents()
+ * @param {number} count - how many icons fit
+ */
+export function iconAgents(visible, count) {
+    return visible.slice(0, Math.max(0, count)).reverse();
 }
 
 /** The one after the agent with @id, or the first. */

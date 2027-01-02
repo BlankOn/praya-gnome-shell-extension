@@ -24,7 +24,7 @@ import { AgentMenu } from './agentMenu.js';
 import { fitPill } from './agentPillLayout.js';
 import { Marquee } from './marquee.js';
 import {
-    ASK, ERROR, DONE, RUNNING, STOPPED, visibleAgents, pillAgents, nextAgent, hasEnded,
+    ASK, ERROR, DONE, RUNNING, STOPPED, visibleAgents, pillAgents, iconAgents, nextAgent, hasEnded,
     isAmbiguous,
 } from './agentList.js';
 
@@ -419,7 +419,7 @@ class PrayaAgentPill extends St.Button {
     _updateIcons(agents) {
         const old = new Map(this._icons.get_children().map(icon => [icon.agentId, icon]));
         const shown = Math.min(this._iconCount, MAX_ICONS);
-        agents.slice(0, shown).forEach((agent, i) => {
+        iconAgents(agents, shown).forEach((agent, i) => {
             let icon = old.get(agent.id);
             old.delete(agent.id);
             if (icon) {
