@@ -96,6 +96,174 @@ the same source via `debian/install-extension.sh`.
   per-user copy, which GNOME Shell prefers over the system one. The next
   package upgrade overwrites these files.
 
+## AI agents in the panel
+
+The pill in the panel that shows running AI agents. Praya only listens:
+questions are answered in the agent's own window, never in the panel.
+
+- **`agentList.js`**: pure state and ordering, tested by `agentList.test.js`.
+  What waits for the user is first, then what is running, then what ended:
+  at the top of the list, as the rightmost icon of the pill, and for its name.
+- **`agentService.js`**: the D-Bus service agents report to, and finding their
+  window. It stays alive while the screen is locked, when GNOME turns
+  extensions off. It saves the list in `~/.local/state/praya/agents.json` and
+  restores it at login. Logging out ends the sessions just before the shell, so
+  the file keeps those that ended in the last minute.
+- **`agentPill.js`**: the pill and its list. It has an icon for each agent
+  in the list. With several agents it shows the name of each
+  for 5 seconds, unless one waits for the user. Agents that ended stay in the
+  list until removed with their × button, or until their session ends. The pill is visible while
+  sharing the screen, so it never shows the text of a question. Beside the notch
+  it shows less when there is no room (`fit()`, calculated in
+  `agentPillLayout.js`, tested).
+- **`agentMenu.js`**: the list as a regular GNOME menu, and
+  **`agentExpansion.js`**: the top bar growing into the list, like a notch
+  (geometry in `agentExpansionLayout.js`, tested), used with
+  `nextGenPreview`. Both have the same functions. A click opens the list. With
+  `agentsHoverActivate` (off by default) hovering does too, without a grab, as
+  that would take the keyboard from the app in use; a click then pins it.
+- **`marquee.js`**: the scrolling text of the pill (30 characters at most).
+- **`agents/`**: the Claude Code plugin, the MCP server for Claude Chat
+  (`claude-chat/`, tested by `test_praya_agent_mcp.py`) and the D-Bus API
+  (`agents/README.md`), tested by `test_praya_agent_hook.py`. The hook must never print anything or
+  fail, as that could change what Claude does.
+
+"AI Agents in the Panel" on the AI page of the preferences copies what the
+user needs to connect Claude Code and Claude Chat, with the folder as it is
+installed (`_agent_code_commands()`, `_agent_chat_config()`, tested), and
+opens `agents/README.md`. Keep it in step with that file.
+
+Icons in `assets/agent-*-symbolic.svg` must be filled shapes: GNOME recolours
+symbolic icons by their fill, which turns outlines drawn with a stroke solid.
+
+## AI chat
+
+The chat with an AI provider, with tools. Enter in the menu's search opens it
+when nothing was found, and so does the right Super key, when it is pressed
+(`_setupChatKey()` in `extension.js`: `grab_accelerator()` of the key alone;
+where that fails Mutter's `locate-pointer-key`, which only tells a tap when the
+key is let go). A tap closes an open chat. The key can be the right Alt or
+Ctrl instead (`chatKey` in `chatbot.json`, "AI Hot Key" in the preferences): as
+those are held for shortcuts, they only act when tapped alone. That key also brings back a chat that was closed; the start button
+and the left Super key always open the menu.
+
+- **`chatbotEndpoint.js`**: pure requests and replies of both protocols (OpenAI
+  and Anthropic), tools included, tested. **`chatbot.js`**: the settings and the
+  HTTP request.
+- **`chatSession.js`**: pure, tested: asks the model, runs the tools it wants
+  and gives it the results. It belongs to the indicator, so it goes on while
+  the chat is closed. Every call waits for the user, except tools marked
+  `readOnly`; "Allow in this chat" is not offered for tools marked `alwaysAsk`
+  (the terminal, shutting down...). With `autonomous` in `chatbot.json`
+  (off by default) no call waits. Each call of the model must get a result in
+  the history, also when stopped or denied, or the provider refuses the chat.
+- **`chatHistory.js`**: pure, tested: the past chats (50 at most) as kept in
+  `~/.local/state/praya/chats.json`, which only the user can read. A chat is
+  kept whenever it has answered; `ChatHistoryFile` in `chatbot.js` writes it.
+  The chat used last is gone on with after logging in (`chatToResume()`); a
+  new one only starts when the user asks for it. The view shows the last 20
+  messages, and 20 more each time it is scrolled to the top (`_showOlder()`).
+- **`chatTools.js`**: the D-Bus client of the tools. They run in
+  **praya-service** (its service `tools`: internet search, terminal, GNOME desktop, the calendars of GNOME (with a Google Meet link
+  for a new event in a calendar of a Google account), MCP servers
+  from `~/.config/praya/mcp.json`), never in the shell. Which are on is in
+  `chatbot.json` (`tools`), all off by default.
+- **`chatWindow.js`**: the window: with `nextGenPreview` a big notch in the
+  middle of the panel that the menu turns into (`chatWindowLayout.js`, tested),
+  otherwise a card. **`chatView.js`**: what is in it.
+  **`chatMarkdown.js`**: Markdown to Pango markup, pure, tested: the markup must
+  always be valid, as Pango shows nothing otherwise.
+
+- **`chatLocalTools.js`**: pure, tested: the tool that the shell runs itself,
+  the search of the menu (`gnome_search_files`, through `searchProviders.js`),
+  and which tools open a window: the chat closes once the AI has answered after
+  one of those, or after a window showed up while a tool ran. After a
+  tool that adds, changes or removes an event the calendar app is shown, on
+  the day of the event.
+- **`chatVoice.js`**: pure, tested: the timing of the voice input, which is
+  off unless `voiceInput` in `chatbot.json` is on ("Voice Input" in the
+  preferences). praya-service
+  records (`RecordStart`, `RecordStop`, the signal `RecordLevel`), the shell
+  sends the file to OpenAI for the text (`transcribe()` in `chatbot.js`, which
+  needs the key of OpenAI whatever provider the chat uses) and sends that as
+  the message, without a look at it first. The language is guessed unless
+  `voiceLanguage` in `chatbot.json` names it; text in letters foreign to the
+  desktop's language is asked again in that language. The mic button starts it, and so
+  does holding the key of the chat for 750 ms, from the press that opens it
+  or on an open chat (`_pollHold()` in `chatView.js`:
+  the state of the modifiers is all that can be seen of a held key, so left and
+  right are the same there). `web_search` uses the provider's own search where
+  it has one (`search()` in `chatbot.js`), otherwise praya-service.
+
+- **`chatImages.js`**: pure, tested: images and files. An image pasted into
+  the input (Ctrl+V, also copied image files) goes with the message: it is
+  kept as a file that only the user can read (`ChatImages` in `chatbot.js`,
+  `~/.local/state/praya/chat-images`), and read into the request when it is
+  sent. In an answer `![..](path)` alone on a line is shown as the image, and
+  `[..](path)` alone on a line as a button that opens the file. An image on
+  the internet is fetched only when the user clicks: its address could carry
+  what should stay on the computer.
+
+The model is chosen in the bar of the input (`chooseModel()`), which writes
+`chatbot.json`: among those of every provider that is set up
+(`modelChoices()`), as each provider keeps its own key. When a provider
+retires a model, replace it in `PROVIDERS` (also in `praya-preferences.py`)
+and add it to `RETIRED_MODELS` in both, so that a kept choice moves on. The voice input is
+locked in the preferences while OpenAI has no key (`canTranscribe()`). A part of an answer can be selected and copied, with the popup
+or Ctrl+C.
+
+What a tool is going to do is shown in full and as plain text
+(`revealHidden()`), never as markup. Answer buttons do nothing in their first
+half second, and the input keeps the keyboard, so that no key or click meant
+for something else allows a command.
+
+## Menus that grow out of the top bar
+
+The notch style is behind **`nextGenPreview`** ("Next Gen Praya Preview" in
+the preferences), off by default. When it is off all menus in the panel must
+look and work as GNOME's own. `_applyNextGen()` in `extension.js` switches it
+without a restart.
+
+**`barMenu.js`** changes how the menus in GNOME's panel (quick settings, the
+calendar, app indicators, other extensions) are placed, drawn and animated, so
+that they are one shape with the panel, like the list of agents. The taskbar
+uses it for its right-click and group menus. The shape and its timing are in
+**`notchShape.js`**: its corners start almost circular and become less round as
+it opens (`openingRadius()`), and `contentInsets()` keeps the content inside
+them. It relies on private parts of GNOME's `BoxPointer` (`_reposition`,
+`open`, `close`): check those for each GNOME version.
+
+Only one of these is open at a time: the chat and the list of agents tell
+**`openNotches.js`** (pure, tested) when they open, which closes the other.
+
+**`menuNotch.js`** does the same for the Praya menu. It is then only as tall
+as its content (`_fitPanelHeight()` in `indicator.js`, calculated in
+`menuLayout.js`, tested). Call that whenever the content changes.
+
+## The floating panel around the notch
+
+With `taskbarAvoidNotch` and `floatingPanel` the panel is in two pieces beside
+the notch, with the round corners of the display. **`splitPanel.js`** draws
+them behind the panel, whose own background is transparent then: use
+`getPanelColor()` for its colour. A menu that would reach past a round end of the
+panel, or leave a thin gap to the edge of the screen, is put in line with it
+(`joinPanelEnds()`). Look nothing up about the layout while
+drawing, as that crashed the shell.
+
+The real notch and corners are a little smaller than the system says
+(`NOTCH_EXCESS` and `CORNER_EXCESS` in `notch.js`, measured on one MacBook
+Air). "Macbook" in the preferences adds the user's own pixels to that
+(`adjustNotch()`, 0 is the default). That page is only there on a MacBook Pro or
+Air (`_is_macbook()`, which looks where fastfetch does).
+
+## App indicators over the limit
+
+With `appIndicatorLimit` (1 to 3, 0 shows all) **`appindicator/overflow.js`**
+hides the app indicators that came last behind an arrow. Clicking it expands
+them to the left, the arrow staying the leftmost, and they collapse after 5 seconds without use. Which ones is
+in **`appindicator/limit.js`**, tested. Hide the `container` of a button, never
+the button: its app shows and hides that, and hiding it drops its menu.
+
 ## Kancil
 
 Kancil (Praya for children, repository `kancil-gnome-shell-extension`) is
@@ -104,3 +272,18 @@ a fork of this extension. Both may be installed, but only one may be on:
 last, the one further down `enabled-extensions`, and turns the other off.
 After an update, `praya-update-user.sh` does not turn Praya on when Kancil
 is on.
+
+## The overview
+
+**`overviewPanel.js`** shows the Praya menu in GNOME's overview. It also shows
+the row of workspaces at the top from two workspaces on (`_keepThumbnails()`):
+GNOME only does from three. **`taskbarSlide.js`** moves the taskbar along with
+the desktop while switching workspaces: outside of the overview by the
+desktops GNOME slides, in it by how far the workspaces are scrolled
+(`_workspaceAdjustment`, a private part of GNOME: check it for each version).
+
+## Preferences
+
+**`praya-preferences.py`** lists its pages at the side, as the settings of
+GNOME do (`_build_layout()`, an `Adw.NavigationSplitView`); `add()` puts a
+page in the list.

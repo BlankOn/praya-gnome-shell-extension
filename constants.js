@@ -7,7 +7,7 @@
 import GLib from 'gi://GLib';
 
 // Version
-export const VERSION = '0.1.58';
+export const VERSION = '0.1.59';
 
 // Panel dimensions
 export const PANEL_WIDTH = 325;
@@ -29,10 +29,6 @@ export const CONTEXT_MENU_BLINK_MS = 120;
 // Mirrors the overview's own debounce.
 export const SEARCH_DEBOUNCE_MS = 150;
 
-// Chatbot dimensions
-export const CHATBOT_PANEL_WIDTH = 400;
-export const CHATBOT_HEADER_HEIGHT = 60;
-export const CHATBOT_INPUT_HEIGHT = 80;
 
 // File paths
 export const FAVOURITES_FILE = GLib.build_filenamev([GLib.get_user_config_dir(), 'praya', 'favourites.json']);

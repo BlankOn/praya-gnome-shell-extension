@@ -13,16 +13,20 @@ import assert from 'node:assert/strict';
 import {
     fitAroundNotch,
     mirrorNotch,
+    adjustNotch,
+    panelEndRadii,
+    parseCornerRadius,
     parseCutoutGeometry,
     parseDeviceTreeCutout,
     placeAtNotch,
     projectNotch,
     splitAtNotch,
+    splitPanelPieces,
 } from './notch.js';
 
 // MacBook Air (13-inch, M4)
 const AIR = '2560 1664 1125 0 310 58 0 20 64\n';
-const AIR_CUTOUT = { panelWidth: 2560, panelHeight: 1664, x: 1125, width: 310, rows: 64 };
+const AIR_CUTOUT = { panelWidth: 2560, panelHeight: 1664, x: 1125, width: 310, bottom: 58, radius: 20, rows: 64 };
 
 function bigEndian(...values) {
     let view = new DataView(new ArrayBuffer(values.length * 4));
@@ -50,9 +54,9 @@ test('ignores a notch that makes no sense', () => {
 test('scales the notch to the monitor and adds the clearance', () => {
     // 133% display scale
     assert.deepEqual(projectNotch(AIR_CUTOUT, 1920, 1248),
-        { left: 835, right: 1085, height: 48 });
+        { left: 835, right: 1085, height: 48, edges: { left: 843.75, right: 1076.25, bottom: 41.25, radius: 15 } });
     assert.deepEqual(projectNotch(AIR_CUTOUT, 2560, 1664),
-        { left: 1117, right: 1443, height: 64 });
+        { left: 1117, right: 1443, height: 64, edges: { left: 1125, right: 1435, bottom: 55, radius: 20 } });
 });
 
 test('there is no notch when the display hides it', () => {
@@ -138,4 +142,56 @@ test('a button scrolled across the notch continues on the other side', () => {
     });
     assert.deepEqual(placeAtNotch(400, 100, split).rest, null);
     assert.deepEqual(placeAtNotch(500, 100, split).main, { shift: 250, from: 0, to: 100 });
+});
+
+test('reads the corners of the display', () => {
+    assert.equal(parseCornerRadius(bigEndian(34, 0)), 32);
+    assert.equal(parseCornerRadius(null), 0);
+});
+
+test('splits a floating panel around the notch', () => {
+    let bar = { x: 4, y: 4, width: 1912, height: 37 };
+    let edges = { left: 843.75, right: 1076.25, bottom: 41.25, radius: 15 };
+    // 4px from the notch, as from the edges of the display
+    assert.deepEqual(splitPanelPieces({
+        bar, notch: { edges, cornerRadius: 24 }, radius: 8,
+    }), [
+        { x: 4, y: 4, width: 836, height: 37, radii: [20, 8, 15, 17] },
+        { x: 1080, y: 4, width: 836, height: 37, radii: [8, 20, 17, 15] },
+    ]);
+    // Both as round when the panel is tall enough
+    assert.deepEqual(panelEndRadii({
+        bar: { ...bar, height: 50 }, notch: { cornerRadius: 24 }, radius: 8 }), { upper: 20, lower: 20 });
+    // Corners not known
+    assert.deepEqual(splitPanelPieces({ bar, notch: { edges: { ...edges, radius: 0 } }, radius: 8 })[0].radii,
+        [8, 8, 8, 8]);
+});
+
+test('applies the Macbook Settings', () => {
+    let bar = { x: 4, y: 4, width: 1912, height: 37 };
+    let notch = {
+        left: 835, right: 1085, height: 48, cornerRadius: 24,
+        edges: { left: 843.75, right: 1076.25, bottom: 41.25, radius: 15 },
+    };
+    let pieces = config => splitPanelPieces({ bar, notch: adjustNotch(notch, config), radius: 8 });
+    // Nothing set, or nonsense
+    assert.deepEqual(pieces({}), splitPanelPieces({ bar, notch, radius: 8 }));
+    assert.deepEqual(pieces({ notchWidthAdjust: 'wide', panelCornerAdjust: null }), pieces({}));
+
+    // As much on either side
+    let [left, right] = pieces({ notchWidthAdjust: 4 });
+    assert.equal(left.x + left.width, 838);
+    assert.equal(right.x, 1082);
+    assert.equal(right.x + right.width, 1916);
+    let wider = adjustNotch(notch, { notchWidthAdjust: 99 });
+    assert.deepEqual([wider.left, wider.right], [830, 1090]);
+
+    assert.deepEqual(pieces({ notchTopCornerAdjust: 3, notchBottomCornerAdjust: -5 })[0].radii,
+        [20, 11, 10, 17]);
+    assert.deepEqual(pieces({ panelCornerAdjust: -5 })[1].radii, [8, 15, 15, 15]);
+    // They always fit in the height
+    for (let [key, value] of [['panelCornerAdjust', 5], ['notchTopCornerAdjust', 5]]) {
+        for (let { radii: [tl, tr, br, bl] } of pieces({ [key]: value, notchBottomCornerAdjust: 5 }))
+            assert.ok(tl + bl <= 37 && tr + br <= 37);
+    }
 });

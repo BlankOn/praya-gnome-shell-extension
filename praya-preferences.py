@@ -11,6 +11,8 @@ applies changes live.
 """
 import json
 import os
+import re
+import shlex
 import sys
 import tempfile
 import locale
@@ -35,7 +37,7 @@ from distro import (
 from contributors import CONTRIBUTORS
 
 # -- Keep in sync with constants.js -------------------------------------------
-VERSION = '0.1.58'
+VERSION = '0.1.59'
 
 # -- Keep in sync with PROVIDERS in chatbotEndpoint.js -------------------------
 # Custom providers send requests to a user-supplied base URL and model, stored
@@ -44,7 +46,7 @@ PROVIDERS = {
     'anthropic': {
         'name': 'Anthropic',
         'protocol': 'anthropic',
-        'models': ['claude-sonnet-4-20250514', 'claude-opus-4-20250514', 'claude-3-5-haiku-20241022'],
+        'models': ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'],
     },
     'openai': {
         'name': 'ChatGPT',
@@ -117,6 +119,8 @@ _ = t.gettext
 CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), 'praya')
 SERVICES_CONFIG_PATH = os.path.join(CONFIG_DIR, 'services.json')
 CHATBOT_CONFIG_PATH = os.path.join(CONFIG_DIR, 'chatbot.json')
+# The MCP servers of the AI chat, as in Claude Desktop. praya-service reads it.
+MCP_CONFIG_PATH = os.path.join(CONFIG_DIR, 'mcp.json')
 
 # Web search engines offered by the "search the web" fallback in the menu.
 # The keys and URLs must stay in sync with SEARCH_ENGINES in searchEngine.js
@@ -144,10 +148,23 @@ SEARCH_ENGINE_LABELS = {
     'custom': _('Custom'),
 }
 
-# Panel height, in percent of the shell theme's own height. Keep in sync with
+# Panel height, in pixels more or less than normal. Keep in sync with
 # panelHeight.js (see test_praya_preferences.py for the consistency check).
-PANEL_HEIGHT_MIN = 100
-PANEL_HEIGHT_MAX = 200
+PANEL_HEIGHT_ADJUST_MIN = -20
+PANEL_HEIGHT_ADJUST_MAX = 20
+
+# Macbook Settings: how many pixels may be added to or taken from what was found.
+# Keep in sync with notch.js (see test_praya_preferences.py).
+NOTCH_ADJUSTMENTS = {
+    'notchWidthAdjust': 10,
+    'panelCornerAdjust': 5,
+    'notchTopCornerAdjust': 5,
+    'notchBottomCornerAdjust': 5,
+}
+
+# The same for the space beside a floating panel. Keep in sync with panelHeight.js.
+PANEL_MARGIN_ADJUST_MIN = -4
+PANEL_MARGIN_ADJUST_MAX = 10
 
 DEFAULT_SERVICES_CONFIG = {
     'ai': False,
@@ -159,12 +176,18 @@ DEFAULT_SERVICES_CONFIG = {
     'showDesktopHoverActivate': False,
     'calendarHoverActivate': False,
     'quickAccessHoverActivate': False,
+    'agentsHoverActivate': False,
+    'nextGenPreview': False,
     'floatingPanel': True,
     'panelPosition': 'top',
     'panelOpacity': 100,
-    'panelHeight': PANEL_HEIGHT_MIN,
+    'panelHeightAdjust': 0,
     'taskbarAvoidNotch': False,
+    **dict.fromkeys(NOTCH_ADJUSTMENTS, 0),
+    'panelMarginAdjust': 0,
     'appIndicators': True,
+    'appIndicatorLimit': 0,
+    'showDesktopButton': True,
     'workspacePreviews': True,
     'monitorWorkspaces': True,
     'searchEngine': DEFAULT_SEARCH_ENGINE,
@@ -177,17 +200,126 @@ DEFAULT_SERVICES_CONFIG = {
 
 DEFAULT_CHATBOT_CONFIG = {
     'provider': 'anthropic',
-    'model': 'claude-sonnet-4-20250514',
+    'model': 'claude-sonnet-5-6',
     # API keys are stored per provider so switching providers does not leak
     # one provider's key into another. Legacy configs that only stored a
     # single top-level 'apiKey' are migrated by _migrate_chatbot_config().
     'apiKeys': {},
     # Base URL and model of each custom provider, keyed by provider.
     'customEndpoints': {},
+    # What the AI may use on this computer: nothing, unless turned on.
+    'tools': {'web': False, 'terminal': False, 'gnome': False, 'calendar': False,
+              'mcp': False},
+    # Whether those run without asking the user each time.
+    'autonomous': False,
+    # Whether the chat can be spoken to: it needs a key of OpenAI.
+    'voiceInput': False,
+    # The language spoken to the voice input, '' to have it guessed.
+    'voiceLanguage': '',
+    # The key that opens the chat.
+    'chatKey': 'Super_R',
 }
+
+# The keys that open the AI chat: as in chatbot.json (the names of GNOME), and
+# as shown. The first is the default.
+CHAT_KEYS = (('Super_R', 'Right Super'), ('Alt_R', 'Right Alt'), ('Control_R', 'Right Ctrl'))
+
+# The languages of the voice input: as in chatbot.json, and as shown
+VOICE_LANGUAGES = (('', 'Automatic'), ('id', 'Bahasa Indonesia'), ('en', 'English'))
+
+# The tools of the AI chat: key in chatbot.json, and the title of its switch
+AI_TOOLS = (
+    ('web', 'Internet Search'),
+    ('terminal', 'Terminal'),
+    ('gnome', 'GNOME Desktop'),
+    ('calendar', 'Calendar'),
+)
+
+
+def _mcp_server_entry(text):
+    """An entry for mcp.json from what the user typed: a URL or a command.
+
+    Returns None when it is neither.
+    """
+    text = text.strip()
+    if re.match(r'https?://\S+$', text):
+        return {'url': text}
+    try:
+        words = shlex.split(text)
+    except ValueError:
+        return None
+    if not words or '://' in words[0]:
+        return None
+    return {'command': words[0], 'args': words[1:]}
+
+
+def _mcp_server_summary(entry):
+    """What is shown of a server: its URL or command, never its secrets."""
+    if not isinstance(entry, dict):
+        return ''
+    if entry.get('url'):
+        return str(entry['url'])
+    args = entry.get('args')
+    words = [entry.get('command', '')] + (args if isinstance(args, list) else [])
+    return ' '.join(shlex.quote(str(word)) for word in words if word != '')
+
+
+def _load_mcp_servers(path=None):
+    """The whole of mcp.json, with its servers under 'mcpServers'."""
+    try:
+        with open(path or MCP_CONFIG_PATH, 'r') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    if not isinstance(data.get('mcpServers'), dict):
+        data['mcpServers'] = {}
+    return data
+
+
+# Where the model of the computer is, as in fastfetch: from the firmware, or from
+# the device tree when that only has a code such as Mac14,2.
+MODEL_PATHS = (
+    '/sys/devices/virtual/dmi/id/product_name',
+    '/sys/firmware/devicetree/base/model',
+)
+
+
+def _is_macbook(paths=MODEL_PATHS):
+    """Whether this is a MacBook Pro or Air."""
+    for path in paths:
+        try:
+            with open(path, 'rb') as f:
+                model = f.read().decode('utf-8', 'replace').strip('\0\n ')
+        except OSError:
+            continue
+        # "MacBookPro16,1", "MacBook Air (13-inch, M4)", "Apple MacBook Air (...)"
+        if re.match(r'(Apple )?MacBook ?(Pro|Air)', model):
+            return True
+    return False
+
+
+def _migrate_panel_height(config):
+    """Turn the percentage of before (of GNOME's 32px) into pixels."""
+    percent = config.pop('panelHeight', None)
+    if isinstance(percent, (int, float)) and not config.get('panelHeightAdjust'):
+        config['panelHeightAdjust'] = max(
+            0, min(PANEL_HEIGHT_ADJUST_MAX, round(32 * (percent - 100) / 100)))
+    return config
+
 
 # Hosts that never leave the machine, so plain http:// is fine for them.
 _LOCAL_HOSTS = ('localhost', '127.0.0.1', '::1')
+
+
+# Models that the provider no longer has, and what took their place
+# (the same as RETIRED_MODELS in chatbotEndpoint.js)
+RETIRED_MODELS = {
+    'claude-sonnet-4-20250514': 'claude-sonnet-5-6',
+    'claude-opus-4-20250514': 'claude-opus-5-6',
+    'claude-3-5-haiku-20241022': 'claude-haiku-5-5',
+}
 
 
 def _migrate_chatbot_config(config):
@@ -208,6 +340,10 @@ def _migrate_chatbot_config(config):
 
     migrated['apiKeys'] = api_keys
 
+    model = migrated.get('model')
+    if isinstance(model, str) and model in RETIRED_MODELS:
+        migrated['model'] = RETIRED_MODELS[model]
+
     endpoints = migrated.get('customEndpoints')
     endpoints = endpoints if isinstance(endpoints, dict) else {}
     migrated['customEndpoints'] = {
@@ -221,6 +357,58 @@ def _provider_api_key(config, provider):
     """Return the stored API key for ``provider`` ('' if none)."""
     api_keys = config.get('apiKeys') or {}
     return api_keys.get(provider, '')
+
+
+# Making what was said into text needs the key of this provider, whatever
+# provider the chat uses.
+TRANSCRIBE_PROVIDER = 'openai'
+
+
+def _is_configured(config, provider):
+    """Whether ``provider`` is set up: a built-in one has its key, a custom
+    one its address and model."""
+    if provider not in PROVIDERS:
+        return False
+    if _is_custom_provider(provider):
+        endpoint = _custom_endpoint(config, provider)
+        return bool(endpoint['baseUrl'].strip() and endpoint['model'].strip())
+    return bool(str(_provider_api_key(config, provider) or '').strip())
+
+
+def _provider_title(config, provider):
+    """The name of ``provider`` as listed: marked when it is set up."""
+    name = PROVIDERS[provider]['name']
+    return f'{name} 🔑' if _is_configured(config, provider) else name
+
+
+# What makes an agent show up in the panel (agents/README.md has all of it)
+AGENTS_DIR = os.path.join(script_dir, 'agents')
+
+# For the personal instructions of Claude, so in English
+AGENT_CHAT_INSTRUCTIONS = (
+    'In chats, for longer tasks only, call the praya tool task_started first '
+    'and task_finished just before your final answer. In the same chat, '
+    'always reuse the id from the first call. Load the tools first if needed. '
+    'Do not use them in Claude Code.')
+
+
+def _agent_code_commands(folder):
+    """Return the commands that add the plugin of Claude Code."""
+    return ('claude plugin marketplace add %s\n'
+            'claude plugin install praya-agents@praya\n' % shlex.quote(folder))
+
+
+def _agent_chat_config(folder):
+    """Return the entry for "mcpServers" in claude_desktop_config.json."""
+    server = {
+        'command': '/usr/bin/python3',
+        'args': ['-I', os.path.join(folder, 'claude-chat', 'praya-agent-mcp.py')],
+    }
+    return '"praya": %s\n' % json.dumps(server, indent=2, ensure_ascii=False)
+
+
+def _can_transcribe(config):
+    return _is_configured(config, TRANSCRIBE_PROVIDER)
 
 
 def _is_custom_provider(provider):
@@ -315,17 +503,22 @@ def _save_json(path, data, mode=DEFAULT_CONFIG_MODE):
 # ---------------------------------------------------------------------------
 # Window
 # ---------------------------------------------------------------------------
-class PrayaPreferencesWindow(Adw.PreferencesWindow):
+class PrayaPreferencesWindow(Adw.ApplicationWindow):
     def __init__(self, app, **kwargs):
         super().__init__(
             application=app,
             title=_('Praya Preferences'),
             **kwargs,
         )
-        self.set_default_size(520, 680)
-        self.set_search_enabled(False)
+        # The icons of the extension, for the page of the AI
+        Gtk.IconTheme.get_for_display(self.get_display()).add_search_path(
+            os.path.join(script_dir, 'assets'))
+        is_macbook = _is_macbook()
+        self.set_default_size(900, 680)
+        self._build_layout()
 
-        self._services = _load_json(SERVICES_CONFIG_PATH, DEFAULT_SERVICES_CONFIG)
+        self._services = _migrate_panel_height(
+            _load_json(SERVICES_CONFIG_PATH, DEFAULT_SERVICES_CONFIG))
         self._chatbot = _migrate_chatbot_config(
             _load_json(CHATBOT_CONFIG_PATH, DEFAULT_CHATBOT_CONFIG))
         self._apikey_loading = False
@@ -340,6 +533,10 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
             self._dbus = None
 
         self._build_panel_page()
+        self._notch_row = None
+        self._notch_adjust_rows = {}
+        if is_macbook:
+            self._build_macbook_page()
         self._build_services_page()
         self._build_about_page()
 
@@ -352,7 +549,66 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self.connect('close-request', self._on_close)
 
     # ==================================================================
-    # Page 1: Panel
+    # The window: the pages listed at the side, as in the settings of GNOME
+    # ==================================================================
+    def _build_layout(self):
+        self._pages = Gtk.Stack(vexpand=True, hexpand=True)
+        self._page_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self._page_list.add_css_class('navigation-sidebar')
+        self._page_list.connect('row-selected', self._on_page_selected)
+        self._page_list.connect('row-activated', self._on_page_activated)
+
+        sidebar = Adw.ToolbarView()
+        sidebar.add_top_bar(Adw.HeaderBar())
+        sidebar.set_content(Gtk.ScrolledWindow(
+            child=self._page_list, hscrollbar_policy=Gtk.PolicyType.NEVER))
+
+        content = Adw.ToolbarView()
+        content.add_top_bar(Adw.HeaderBar())
+        content.set_content(self._pages)
+        self._content_page = Adw.NavigationPage(title=_('Praya Preferences'), child=content)
+
+        self._split = Adw.NavigationSplitView(
+            sidebar=Adw.NavigationPage(title=_('Praya Preferences'), child=sidebar),
+            content=self._content_page,
+            min_sidebar_width=200,
+            max_sidebar_width=260,
+        )
+        self.set_content(self._split)
+
+        # In a narrow window only one of the two is shown
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse('max-width: 600sp'))
+        narrow.add_setter(self._split, 'collapsed', True)
+        self.add_breakpoint(narrow)
+
+    def add(self, page):
+        """Add a page: its title and icon are listed at the side."""
+        name = f'page-{len(self._pages.get_pages())}'
+        self._pages.add_named(page, name)
+
+        box = Gtk.Box(spacing=12, margin_top=10, margin_bottom=10,
+                      margin_start=6, margin_end=6)
+        box.append(Gtk.Image.new_from_icon_name(page.get_icon_name() or 'preferences-other-symbolic'))
+        box.append(Gtk.Label(label=page.get_title(), xalign=0, hexpand=True))
+        row = Gtk.ListBoxRow(child=box)
+        row.page_name = name
+        row.page_title = page.get_title()
+        self._page_list.append(row)
+        if self._page_list.get_selected_row() is None:
+            self._page_list.select_row(row)
+
+    def _on_page_selected(self, _list, row):
+        if row is None:
+            return
+        self._pages.set_visible_child_name(row.page_name)
+        self._content_page.set_title(row.page_title)
+
+    def _on_page_activated(self, _list, _row):
+        # In a narrow window the page takes the place of the list
+        self._split.set_show_content(True)
+
+    # ==================================================================
+    # Page 1: Panel (the menu), and the page of the taskbar
     # ==================================================================
     def _build_panel_page(self):
         page = Adw.PreferencesPage(
@@ -360,8 +616,14 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
             icon_name='view-grid-symbolic',
         )
 
+        # What is in the top bar has a page of its own, after this one
+        taskbar_page = Adw.PreferencesPage(
+            title=_('Taskbar'),
+            icon_name='focus-top-bar-symbolic',
+        )
+
         # -- Start Button group (top) --
-        page.add(self._build_start_button_group())
+        taskbar_page.add(self._build_start_button_group())
 
         # -- Panel Options group --
         panel_group = Adw.PreferencesGroup(title=_('Panel Options'))
@@ -383,23 +645,16 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._columns_row.set_sensitive(self._services.get('appMenuLayout', 'grid') == 'grid')
         panel_group.add(self._columns_row)
 
+        # -- Taskbar Options group --
+        bar_group = Adw.PreferencesGroup(title=_('Taskbar Options'))
+
         # Position
         self._position_row = Adw.ComboRow(title=_('Position'))
         pos_model = Gtk.StringList.new([_('Top'), _('Bottom')])
         self._position_row.set_model(pos_model)
         self._position_row.set_selected(0 if self._services.get('panelPosition', 'top') == 'top' else 1)
         self._position_row.connect('notify::selected', self._on_position_changed)
-        panel_group.add(self._position_row)
-
-        # Taskbar around the notch
-        self._notch_row = Adw.SwitchRow(
-            title=_('Split the taskbar around the notch'),
-            subtitle=_('For MacBooks with a camera notch, when the panel is at the top.'),
-        )
-        self._notch_row.set_active(self._services.get('taskbarAvoidNotch', False))
-        self._notch_row.set_sensitive(self._services.get('panelPosition', 'top') == 'top')
-        self._notch_row.connect('notify::active', self._on_notch_changed)
-        panel_group.add(self._notch_row)
+        bar_group.add(self._position_row)
 
         self._indicators_row = Adw.SwitchRow(
             title=_('Show app indicators'),
@@ -407,7 +662,27 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         )
         self._indicators_row.set_active(self._services.get('appIndicators', True))
         self._indicators_row.connect('notify::active', self._on_indicators_changed)
-        panel_group.add(self._indicators_row)
+        bar_group.add(self._indicators_row)
+
+        self._indicator_limit_row = Adw.ComboRow(
+            title=_('Number of app indicators'),
+            subtitle=_('When there are more, an arrow next to them shows the rest.'),
+        )
+        self._indicator_limit_row.set_model(
+            Gtk.StringList.new(['1', '2', '3', _('Show all')]))
+        limit = self._services.get('appIndicatorLimit', 0)
+        self._indicator_limit_row.set_selected(limit - 1 if limit in (1, 2, 3) else 3)
+        self._indicator_limit_row.set_sensitive(self._services.get('appIndicators', True))
+        self._indicator_limit_row.connect('notify::selected', self._on_indicator_limit_changed)
+        bar_group.add(self._indicator_limit_row)
+
+        self._show_desktop_row = Adw.SwitchRow(
+            title=_('Show the show desktop button'),
+            subtitle=_('The small picture of your wallpaper at the end of the panel. Clicking it hides all windows.'),
+        )
+        self._show_desktop_row.set_active(self._services.get('showDesktopButton', True))
+        self._show_desktop_row.connect('notify::active', self._on_show_desktop_changed)
+        bar_group.add(self._show_desktop_row)
 
         self._previews_row = Adw.SwitchRow(
             title=_('Show workspace previews'),
@@ -415,7 +690,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         )
         self._previews_row.set_active(self._services.get('workspacePreviews', True))
         self._previews_row.connect('notify::active', self._on_previews_changed)
-        panel_group.add(self._previews_row)
+        bar_group.add(self._previews_row)
 
         self._monitor_workspaces_row = Adw.SwitchRow(
             title=_('Separate workspaces on each monitor'),
@@ -423,29 +698,29 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         )
         self._monitor_workspaces_row.set_active(self._services.get('monitorWorkspaces', True))
         self._monitor_workspaces_row.connect('notify::active', self._on_monitor_workspaces_changed)
-        panel_group.add(self._monitor_workspaces_row)
+        bar_group.add(self._monitor_workspaces_row)
 
         # Floating panel
         self._floating_row = Adw.SwitchRow(title=_('Floating panel'))
         self._floating_row.set_active(self._services.get('floatingPanel', True))
         self._floating_row.connect('notify::active', self._on_floating_changed)
-        panel_group.add(self._floating_row)
+        bar_group.add(self._floating_row)
 
         # Panel height
         self._height_row = Adw.SpinRow(
             title=_('Panel height'),
-            subtitle=_('Height of the panel, from 100% (normal) to 200%.'),
+            subtitle=_('Pixels more or less than normal.'),
         )
         self._height_row.set_digits(0)
         self._height_row.set_adjustment(Gtk.Adjustment(
-            value=float(self._services.get('panelHeight', PANEL_HEIGHT_MIN)),
-            lower=PANEL_HEIGHT_MIN,
-            upper=PANEL_HEIGHT_MAX,
-            step_increment=5,
-            page_increment=10,
+            value=float(self._services.get('panelHeightAdjust', 0)),
+            lower=PANEL_HEIGHT_ADJUST_MIN,
+            upper=PANEL_HEIGHT_ADJUST_MAX,
+            step_increment=1,
+            page_increment=5,
         ))
         self._height_row.connect('notify::value', self._on_height_changed)
-        panel_group.add(self._height_row)
+        bar_group.add(self._height_row)
 
         # Panel opacity
         self._opacity_row = Adw.SpinRow(
@@ -466,9 +741,10 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         # Connect after setting the initial value so opening Preferences does
         # not save a spurious change to services.json.
         self._opacity_row.connect('notify::value', self._on_opacity_changed)
-        panel_group.add(self._opacity_row)
+        bar_group.add(self._opacity_row)
 
         page.add(panel_group)
+        taskbar_page.add(bar_group)
 
         # -- Search group --
         search_group = Adw.PreferencesGroup(
@@ -508,6 +784,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
             ('showDesktopHoverActivate',    _('Show Desktop')),
             ('calendarHoverActivate',       _('Calendar')),
             ('quickAccessHoverActivate',    _('Quick Access')),
+            ('agentsHoverActivate',         _('AI Agents')),
         ]
         self._hover_rows = {}
         for key, label in hover_keys:
@@ -516,8 +793,10 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
             row.connect('notify::active', lambda r, _p, k=key: self._on_hover_changed(r, k))
             hover_group.add(row)
             self._hover_rows[key] = row
+        self._hover_rows['showDesktopHoverActivate'].set_sensitive(
+            self._services.get('showDesktopButton', True))
 
-        page.add(hover_group)
+        taskbar_page.add(hover_group)
 
         # -- Performance group --
         perf_group = Adw.PreferencesGroup(title=_('Performance'))
@@ -529,7 +808,16 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
 
         page.add(perf_group)
 
+        # -- Next generation look, not finished yet --
+        next_gen_group = Adw.PreferencesGroup()
+        self._next_gen_row = Adw.SwitchRow(title=_('Next Gen Praya Preview'))
+        self._next_gen_row.set_active(self._services.get('nextGenPreview', False))
+        self._next_gen_row.connect('notify::active', self._on_next_gen_changed)
+        next_gen_group.add(self._next_gen_row)
+        page.add(next_gen_group)
+
         self.add(page)
+        self.add(taskbar_page)
 
     # ==================================================================
     # Panel — Start Button group
@@ -723,7 +1011,49 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._save_services()
 
     # ==================================================================
-    # Page 2: Services
+    # Page 2: Macbook Settings
+    # ==================================================================
+    def _build_macbook_page(self):
+        page = Adw.PreferencesPage(
+            title=_('Macbook'),
+            icon_name='computer-symbolic',
+        )
+
+        split_group = Adw.PreferencesGroup()
+        self._notch_row = Adw.SwitchRow(title=_('Split the taskbar around the notch'))
+        self._notch_row.set_active(self._services.get('taskbarAvoidNotch', False))
+        self._notch_row.connect('notify::active', self._on_notch_changed)
+        split_group.add(self._notch_row)
+        page.add(split_group)
+
+        adjust_group = Adw.PreferencesGroup(title=_('Adjust in pixels'))
+        for key, title in (
+            ('notchWidthAdjust', _('Notch width')),
+            ('panelMarginAdjust', _('Left and right margins of the panel')),
+            ('panelCornerAdjust', _('Rounded corners of the panel')),
+            ('notchTopCornerAdjust', _('Top corners around the notch')),
+            ('notchBottomCornerAdjust', _('Bottom corners around the notch')),
+        ):
+            if key == 'panelMarginAdjust':
+                lower, upper = PANEL_MARGIN_ADJUST_MIN, PANEL_MARGIN_ADJUST_MAX
+            else:
+                lower, upper = -NOTCH_ADJUSTMENTS[key], NOTCH_ADJUSTMENTS[key]
+            # Half of the width goes to either side, in whole pixels
+            step = 2 if key == 'notchWidthAdjust' else 1
+            row = Adw.SpinRow(title=title, digits=0, snap_to_ticks=True)
+            row.set_adjustment(Gtk.Adjustment(
+                value=max(lower, min(upper, self._services.get(key, 0))),
+                lower=lower, upper=upper, step_increment=step, page_increment=step))
+            row.connect('notify::value', self._on_notch_adjust_changed, key)
+            adjust_group.add(row)
+            self._notch_adjust_rows[key] = row
+        page.add(adjust_group)
+
+        self._update_macbook_sensitivity()
+        self.add(page)
+
+    # ==================================================================
+    # Page 3: Services
     # ==================================================================
     def _build_services_page(self):
         page = Adw.PreferencesPage(
@@ -785,12 +1115,13 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._posture_level_row.add_suffix(self._posture_level_bar)
         posture_group.add(self._posture_level_row)
 
-        page.add(posture_group)
-
-        # -- Artificial Intelligence group --
+        # -- Artificial Intelligence, on a page of its own --
+        ai_page = Adw.PreferencesPage(
+            title=_('AI'),
+            icon_name='agent-robot-symbolic',
+        )
         ai_group = Adw.PreferencesGroup(
-            title=_('Artificial Intelligence'),
-            description=_('(Experimental)'),
+            title=_('Artificial Intelligence Providers'),
         )
 
         self._ai_enable_row = Adw.SwitchRow(title=_('Enable'))
@@ -800,7 +1131,9 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
 
         # Provider combo
         self._provider_row = Adw.ComboRow(title=_('Provider'))
-        provider_names = [PROVIDERS[k]['name'] for k in PROVIDERS]
+        # Several can be set up: each keeps its own key, and the chat can
+        # switch among those that are. They are marked in the list.
+        provider_names = [_provider_title(self._chatbot, k) for k in PROVIDERS]
         provider_model = Gtk.StringList.new(provider_names)
         self._provider_row.set_model(provider_model)
         # Set initial selection
@@ -820,7 +1153,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         ai_group.add(self._baseurl_row)
 
         # Model combo (built-in providers)
-        self._model_row = Adw.ComboRow(title=_('Model'))
+        self._model_row = Adw.ComboRow(title=_('Default Model'))
         self._update_model_list()
         self._model_row.connect('notify::selected', self._on_model_changed)
         ai_group.add(self._model_row)
@@ -850,12 +1183,103 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._load_custom_endpoint()
         self._update_custom_rows()
 
-        page.add(ai_group)
+        ai_page.add(ai_group)
 
+        # -- What the AI may use --
+        tools_group = Adw.PreferencesGroup(title=_('Tools for the AI'))
+        tools = self._chatbot.get('tools')
+        tools = tools if isinstance(tools, dict) else {}
+        titles = {'Internet Search': _('Internet Search'), 'Terminal': _('Terminal'),
+                  'GNOME Desktop': _('GNOME Desktop'), 'Calendar': _('Calendar')}
+        for key, title in AI_TOOLS:
+            row = Adw.SwitchRow(title=titles[title])
+            row.set_active(tools.get(key) is True)
+            row.connect('notify::active', self._on_ai_tool_changed, key)
+            tools_group.add(row)
+
+        self._mcp = _load_mcp_servers()
+        self._mcp_row = Adw.ExpanderRow(title=_('MCP Servers'))
+        self._mcp_row.set_show_enable_switch(True)
+        self._mcp_row.set_enable_expansion(tools.get('mcp') is True)
+        self._mcp_row.connect('notify::enable-expansion', self._on_ai_tool_changed, 'mcp')
+        self._mcp_server_rows = []
+        self._mcp_add_row = Adw.ButtonRow(title=_('Add'), start_icon_name='list-add-symbolic')
+        self._mcp_add_row.connect('activated', self._on_mcp_add)
+        self._mcp_row.add_row(self._mcp_add_row)
+        self._update_mcp_rows()
+        tools_group.add(self._mcp_row)
+
+        key_titles = {'Right Super': _('Right Super'), 'Right Alt': _('Right Alt'),
+                      'Right Ctrl': _('Right Ctrl')}
+        # How the chat is opened, asks and is spoken to: no tools, so a group
+        # of their own
+        input_group = Adw.PreferencesGroup(title=_('Chat'))
+        key_row = Adw.ComboRow(title=_('AI Hot Key'))
+        key_row.set_model(Gtk.StringList.new([key_titles[name] for _code, name in CHAT_KEYS]))
+        key_codes = [code for code, _name in CHAT_KEYS]
+        key_now = self._chatbot.get('chatKey')
+        key_row.set_selected(key_codes.index(key_now) if key_now in key_codes else 0)
+        key_row.connect('notify::selected', self._on_ai_key_changed)
+        input_group.add(key_row)
+
+        # Without asking before each use of a tool
+        autonomous_row = Adw.SwitchRow(title=_('Autonomous'))
+        autonomous_row.set_active(self._chatbot.get('autonomous') is True)
+        autonomous_row.connect('notify::active', self._on_ai_autonomous_changed)
+        input_group.add(autonomous_row)
+
+        voice_switch = Adw.SwitchRow(title=_('Voice Input'))
+        voice_switch.set_active(self._chatbot.get('voiceInput') is True)
+        self._voice_switch = voice_switch
+        voice_switch.connect('notify::active', self._on_ai_voice_input_changed)
+        input_group.add(voice_switch)
+
+        voice_row = Adw.ComboRow(title=_('Voice Language'))
+        voice_row.set_model(Gtk.StringList.new(
+            [_(name) if not code else name for code, name in VOICE_LANGUAGES]))
+        codes = [code for code, _name in VOICE_LANGUAGES]
+        current = self._chatbot.get('voiceLanguage')
+        voice_row.set_selected(codes.index(current) if current in codes else 0)
+        voice_row.connect('notify::selected', self._on_ai_voice_language_changed)
+        # Only of use while the voice input is on
+        voice_row.set_visible(voice_switch.get_active())
+        self._voice_language_row = voice_row
+        input_group.add(voice_row)
+
+        # Locked while the provider that makes speech into text is not set up
+        self._update_voice_lock()
+
+        ai_page.add(input_group)
+        ai_page.add(tools_group)
+
+        # -- Showing the user's own agents in the panel --
+        agents_group = Adw.PreferencesGroup(title=_('AI Agents in the Panel'))
+        for title, subtitle, label, text in (
+                (_('Claude Code'), _('Run in a terminal'), _('Copy Commands'),
+                 _agent_code_commands(AGENTS_DIR)),
+                (_('Claude Chat'), 'claude_desktop_config.json', _('Copy Settings'),
+                 _agent_chat_config(AGENTS_DIR)),
+                (_('Claude Chat'), _('Personal instructions'), _('Copy Instructions'),
+                 AGENT_CHAT_INSTRUCTIONS)):
+            row = Adw.ActionRow(title=title, subtitle=subtitle)
+            button = Gtk.Button(label=label, valign=Gtk.Align.CENTER)
+            button.connect('clicked', self._on_agent_copy, label, text)
+            row.add_suffix(button)
+            agents_group.add(row)
+        guide_row = Adw.ActionRow(title=_('Other Agents'))
+        guide_btn = Gtk.Button(label=_('Open Guide'), valign=Gtk.Align.CENTER)
+        guide_btn.connect('clicked', self._on_agent_guide)
+        guide_row.add_suffix(guide_btn)
+        agents_group.add(guide_row)
+        ai_page.add(agents_group)
+
+        page.add(posture_group)
+
+        self.add(ai_page)
         self.add(page)
 
     # ==================================================================
-    # Page 3: About Praya
+    # Page 4: About Praya
     # ==================================================================
     def _build_about_page(self):
         page = Adw.PreferencesPage(
@@ -950,15 +1374,49 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
     def _on_position_changed(self, row, _pspec):
         val = 'top' if row.get_selected() == 0 else 'bottom'
         self._services['panelPosition'] = val
-        self._notch_row.set_sensitive(val == 'top')
+        self._update_macbook_sensitivity()
         self._save_services()
 
     def _on_notch_changed(self, row, _pspec):
         self._services['taskbarAvoidNotch'] = row.get_active()
+        self._update_macbook_sensitivity()
         self._save_services()
+
+    def _on_notch_adjust_changed(self, row, _pspec, key):
+        self._services[key] = int(row.get_value())
+        self._save_services()
+
+    def _update_macbook_sensitivity(self):
+        if self._notch_row is None:
+            return
+        on_top = self._services.get('panelPosition', 'top') == 'top'
+        split = on_top and self._services.get('taskbarAvoidNotch', False)
+        self._notch_row.set_sensitive(on_top)
+        # Only a floating panel has margins and corners
+        floating = self._services.get('floatingPanel', True)
+        for key, row in self._notch_adjust_rows.items():
+            if key == 'panelMarginAdjust':
+                row.set_sensitive(floating)
+            else:
+                row.set_sensitive(split and (key == 'notchWidthAdjust' or floating))
 
     def _on_indicators_changed(self, row, _pspec):
         self._services['appIndicators'] = row.get_active()
+        self._indicator_limit_row.set_sensitive(row.get_active())
+        self._save_services()
+
+    def _on_indicator_limit_changed(self, row, _pspec):
+        selected = row.get_selected()
+        self._services['appIndicatorLimit'] = selected + 1 if selected < 3 else 0
+        self._save_services()
+
+    def _on_show_desktop_changed(self, row, _pspec):
+        self._services['showDesktopButton'] = row.get_active()
+        self._hover_rows['showDesktopHoverActivate'].set_sensitive(row.get_active())
+        self._save_services()
+
+    def _on_next_gen_changed(self, row, _pspec):
+        self._services['nextGenPreview'] = row.get_active()
         self._save_services()
 
     def _on_previews_changed(self, row, _pspec):
@@ -971,10 +1429,11 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
 
     def _on_floating_changed(self, row, _pspec):
         self._services['floatingPanel'] = row.get_active()
+        self._update_macbook_sensitivity()
         self._save_services()
 
     def _on_height_changed(self, row, _pspec):
-        self._services['panelHeight'] = int(row.get_value())
+        self._services['panelHeightAdjust'] = int(row.get_value())
         self._save_services()
 
     def _on_opacity_changed(self, row, _pspec):
@@ -1073,7 +1532,36 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         self._services['ai'] = enabled
         self._save_services()
 
+    def _refresh_providers(self):
+        """Mark the providers that are set up, and lock what needs one that is not."""
+        names = self._provider_row.get_model()
+        for index, provider in enumerate(PROVIDERS):
+            title = _provider_title(self._chatbot, provider)
+            if names.get_string(index) != title:
+                # The selection stays, so nothing is to be saved for it
+                self._providers_loading = True
+                try:
+                    selected = self._provider_row.get_selected()
+                    names.splice(index, 1, [title])
+                    self._provider_row.set_selected(selected)
+                finally:
+                    self._providers_loading = False
+        self._update_voice_lock()
+
+    def _update_voice_lock(self):
+        """The voice input needs a provider that makes speech into text."""
+        switch = getattr(self, '_voice_switch', None)
+        if switch is None:
+            return
+        able = _can_transcribe(self._chatbot)
+        switch.set_sensitive(able)
+        if not able and switch.get_active():
+            switch.set_active(False)
+        self._voice_language_row.set_visible(able and switch.get_active())
+
     def _on_provider_changed(self, row, _pspec):
+        if getattr(self, '_providers_loading', False):
+            return
         self._update_model_list()
         self._chatbot['provider'] = self._current_provider_key()
         # Show the key belonging to the newly selected provider instead of
@@ -1098,6 +1586,111 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         api_keys = self._chatbot.setdefault('apiKeys', {})
         api_keys[self._current_provider_key()] = row.get_text()
         self._save_chatbot()
+        self._refresh_providers()
+
+    def _on_agent_copy(self, button, label, text):
+        button.get_clipboard().set(text)
+        button.set_label(_('Copied'))
+
+        def restore():
+            button.set_label(label)
+            return GLib.SOURCE_REMOVE
+        GLib.timeout_add_seconds(2, restore)
+
+    def _on_agent_guide(self, _button):
+        guide = Gio.File.new_for_path(os.path.join(AGENTS_DIR, 'README.md'))
+        Gtk.FileLauncher.new(guide).launch(self, None, None)
+
+    def _on_ai_key_changed(self, row, _pspec):
+        self._chatbot['chatKey'] = CHAT_KEYS[row.get_selected()][0]
+        self._save_chatbot()
+
+    def _on_ai_voice_input_changed(self, row, _pspec):
+        self._chatbot['voiceInput'] = row.get_active()
+        self._voice_language_row.set_visible(row.get_active())
+        self._save_chatbot()
+
+    def _on_ai_voice_language_changed(self, row, _pspec):
+        self._chatbot['voiceLanguage'] = VOICE_LANGUAGES[row.get_selected()][0]
+        self._save_chatbot()
+
+    def _on_ai_autonomous_changed(self, row, _pspec):
+        self._chatbot['autonomous'] = row.get_active()
+        self._save_chatbot()
+
+    def _on_ai_tool_changed(self, row, pspec, key):
+        tools = self._chatbot.get('tools')
+        if not isinstance(tools, dict):
+            tools = self._chatbot['tools'] = {}
+        tools[key] = row.get_property(pspec.name)
+        self._save_chatbot()
+
+    def _update_mcp_rows(self):
+        for row in self._mcp_server_rows:
+            self._mcp_row.remove(row)
+        self._mcp_server_rows = []
+        # Before the row that adds one
+        self._mcp_row.remove(self._mcp_add_row)
+        for name, entry in self._mcp['mcpServers'].items():
+            row = Adw.ActionRow(title=GLib.markup_escape_text(name),
+                                subtitle=GLib.markup_escape_text(_mcp_server_summary(entry)))
+            row.set_subtitle_lines(1)
+            remove = Gtk.Button(icon_name='user-trash-symbolic', valign=Gtk.Align.CENTER,
+                                tooltip_text=_('Remove'))
+            remove.add_css_class('flat')
+            remove.connect('clicked', self._on_mcp_remove, name)
+            row.add_suffix(remove)
+            self._mcp_row.add_row(row)
+            self._mcp_server_rows.append(row)
+        self._mcp_row.add_row(self._mcp_add_row)
+
+    def _save_mcp(self):
+        # It may have keys in it
+        _save_json(MCP_CONFIG_PATH, self._mcp, CHATBOT_CONFIG_MODE)
+        self._update_mcp_rows()
+
+    def _on_mcp_remove(self, _button, name):
+        # Others may have changed the file meanwhile
+        self._mcp = _load_mcp_servers()
+        self._mcp['mcpServers'].pop(name, None)
+        self._save_mcp()
+
+    def _on_mcp_add(self, _row):
+        dialog = Adw.AlertDialog(heading=_('Add MCP Server'))
+        name_row = Adw.EntryRow(title=_('Name'))
+        command_row = Adw.EntryRow(title=_('Command or URL'))
+        name_row.set_activates_default(True)
+        command_row.set_activates_default(True)
+        box = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        box.add_css_class('boxed-list')
+        box.append(name_row)
+        box.append(command_row)
+        dialog.set_extra_child(box)
+        dialog.add_response('cancel', _('Cancel'))
+        dialog.add_response('add', _('Add'))
+        dialog.set_response_appearance('add', Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response('add')
+        dialog.set_close_response('cancel')
+
+        def update(*_args):
+            dialog.set_response_enabled(
+                'add', bool(name_row.get_text().strip()) and
+                _mcp_server_entry(command_row.get_text()) is not None)
+
+        def respond(_dialog, response):
+            entry = _mcp_server_entry(command_row.get_text())
+            name = name_row.get_text().strip()
+            if response != 'add' or not name or entry is None:
+                return
+            self._mcp = _load_mcp_servers()
+            self._mcp['mcpServers'][name] = entry
+            self._save_mcp()
+
+        name_row.connect('changed', update)
+        command_row.connect('changed', update)
+        update()
+        dialog.connect('response', respond)
+        dialog.present(self)
 
     def _set_custom_endpoint_field(self, field, value):
         pkey = self._current_provider_key()
@@ -1107,6 +1700,7 @@ class PrayaPreferencesWindow(Adw.PreferencesWindow):
         entry = endpoints.setdefault(pkey, {})
         entry[field] = value.strip()
         self._save_chatbot()
+        self._refresh_providers()
 
     def _on_baseurl_changed(self, row):
         self._update_baseurl_feedback()

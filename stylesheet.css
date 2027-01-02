@@ -252,6 +252,100 @@
     color: #cccccc;
 }
 
+/* Quick settings and the date next to each other: GNOME gives each of them
+   room on both sides, and the date twice, which leaves wide gaps. Keep the
+   room inside their rounded background, and take it from in between. */
+#panel .panel-button.praya-tight {
+    -natural-hpadding: 9px;
+    -minimum-hpadding: 9px;
+    border-left-width: 1px;
+    border-right-width: 1px;
+}
+
+#panel .panel-button.praya-tight.clock-display {
+    -natural-hpadding: 0;
+    -minimum-hpadding: 0;
+}
+
+#panel .panel-button.praya-tight.clock-display .clock {
+    padding-left: 9px;
+    padding-right: 9px;
+    border-left-width: 1px;
+    border-right-width: 1px;
+}
+
+/* The round end of the panel (splitPanel.js): with the 1px that the last button
+   has itself, its highlight is 3px from it on all sides */
+.praya-split-panel #panelRight {
+    padding-right: 2px;
+}
+
+/* And has more room in it */
+#panel.praya-split-panel .panel-button.praya-tight.clock-display .clock {
+    padding-left: 12px;
+    padding-right: 12px;
+}
+
+/* Their menus grow out of the bar (barMenu.js draws the background), and the
+   buttons melt into it meanwhile */
+.popup-menu-boxpointer.praya-bar-menu-pointer {
+    -arrow-rise: 0;
+    -boxpointer-gap: 0;
+}
+
+.popup-menu-content.praya-bar-menu {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+#panel .panel-button.praya-bar-button:active,
+#panel .panel-button.praya-bar-button:active:hover,
+#panel .panel-button.praya-bar-button.clock-display:active,
+#panel .panel-button.praya-bar-button.clock-display:active:hover,
+#panel .panel-button.praya-bar-button.clock-display:active .clock,
+#panel .panel-button.praya-bar-button.clock-display:active .clock:hover {
+    box-shadow: none;
+    background-color: transparent;
+}
+
+/* GNOME paints these in the grey of its own menus, which shows on black */
+.praya-bar-menu .calendar-day,
+.praya-bar-menu .calendar-day-heading,
+.praya-bar-menu .calendar-month-label,
+.praya-bar-menu .calendar-month-header .pager-button {
+    background-color: transparent;
+}
+
+.praya-bar-menu .calendar-day:hover,
+.praya-bar-menu .calendar-day:focus,
+.praya-bar-menu .calendar-month-header .pager-button:hover,
+.praya-bar-menu .calendar-month-header .pager-button:focus {
+    background-color: rgba(255, 255, 255, 0.15);
+}
+
+.praya-bar-menu .calendar-day:selected,
+.praya-bar-menu .calendar-day:active,
+.praya-bar-menu .calendar-month-header .pager-button:active {
+    background-color: rgba(255, 255, 255, 0.25);
+}
+
+.praya-bar-menu .calendar-day.calendar-today,
+.praya-bar-menu .calendar-day.calendar-today:hover,
+.praya-bar-menu .calendar-day.calendar-today:focus,
+.praya-bar-menu .calendar-day.calendar-today:selected,
+.praya-bar-menu .calendar-day.calendar-today:active {
+    background-color: -st-accent-color;
+}
+
+/* Shows the app indicators over the limit (appindicator/overflow.js) */
+#panel .praya-indicator-arrow {
+    padding: 0 6px;
+}
+
+.praya-indicator-arrow StIcon {
+}
+
 /* Taskbar */
 /* Show Desktop - outer hover area */
 .praya-show-desktop-hover-area {
@@ -447,139 +541,366 @@
     text-align: center;
 }
 
-/* Chatbot Panel Styles */
-.praya-chatbot-panel {
+/* The AI chat (chatView.js) */
+.praya-chat-window {
     background-color: #2d2d2d;
-    border-radius: 16px;
+    border-radius: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
 }
 
-.praya-chatbot-header {
-    background-color: #383838;
-    padding: 12px 16px;
-    border-radius: 16px 16px 0 0;
-    border-bottom: 1px solid #404040;
+.praya-chat {
+    color: #ffffff;
 }
 
-.praya-chatbot-icon {
-    color: #62a0ea;
-    margin-right: 8px;
+.praya-chat-header {
+    padding: 10px 12px 2px 24px;
 }
 
-.praya-chatbot-title {
-    font-size: 1.1em;
+.praya-chat-title {
+    font-size: 0.9em;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.praya-chat-close {
+    border-radius: 99px;
+    padding: 8px;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.praya-chat-close:hover,
+.praya-chat-close:focus,
+.praya-chat-copy:hover,
+.praya-chat-copy:focus,
+.praya-chat-tool:hover,
+.praya-chat-tool:focus {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+.praya-chat-messages {
+    padding: 8px 0 20px 0;
+    spacing: 14px;
+}
+
+.praya-chat-row {
+    spacing: 8px;
+}
+
+.praya-chat-text {
+    font-size: 1.05em;
+    color: #f2f2f2;
+}
+
+/* What is selected in a message */
+.praya-chat-text,
+.praya-chat-code {
+    selection-background-color: #3584e4;
+    selected-color: #ffffff;
+}
+
+.praya-chat-user-row {
+    padding-left: 90px;
+}
+
+.praya-chat-user {
+    background-color: rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    padding: 8px 14px;
+}
+
+.praya-chat-code {
+    font-family: monospace;
+    font-size: 0.95em;
+    color: #e6e6e6;
+    background-color: rgba(255, 255, 255, 0.07);
+    border-radius: 10px;
+    padding: 10px 14px;
+}
+
+.praya-chat-copy {
+    border-radius: 8px;
+    padding: 6px;
+    color: rgba(255, 255, 255, 0.45);
+}
+
+.praya-chat-thinking,
+.praya-chat-tool-summary {
+    color: rgba(255, 255, 255, 0.5);
+}
+
+.praya-chat-tool {
+    border-radius: 8px;
+    padding: 5px 8px;
+    margin-left: -8px;
+}
+
+.praya-chat-tool-line {
+    spacing: 8px;
+}
+
+.praya-chat-icon {
+    icon-size: 16px;
+}
+
+.praya-chat-copy .praya-chat-icon,
+.praya-chat-tool-icon {
+    icon-size: 14px;
+}
+
+.praya-chat-tool-icon {
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.praya-chat-tool-failed {
+    color: #ff7b72;
+}
+
+.praya-chat-tool-title {
+    font-weight: bold;
+    color: rgba(255, 255, 255, 0.8);
+}
+
+.praya-chat-error {
+    spacing: 10px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 123, 114, 0.45);
+    color: #ff7b72;
+}
+
+.praya-chat-error .praya-chat-text {
+    font-family: monospace;
+    font-weight: bold;
+    font-size: 0.95em;
+}
+
+.praya-chat-question {
+    spacing: 10px;
+    padding: 14px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.praya-chat-question-title {
+    font-weight: bold;
+}
+
+.praya-chat-answers {
+    spacing: 8px;
+}
+
+.praya-chat-answer {
+    border-radius: 8px;
+    padding: 6px 14px;
+    background-color: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+}
+
+.praya-chat-answer:hover,
+.praya-chat-answer:focus {
+    background-color: rgba(255, 255, 255, 0.2);
+}
+
+.praya-chat-answer-main {
+    background-color: #3584e4;
+}
+
+.praya-chat-answer-main:hover,
+.praya-chat-answer-main:focus {
+    background-color: #4a90e2;
+}
+
+.praya-chat-input {
+    margin-bottom: 24px;
+    padding: 6px 8px 8px 8px;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.praya-chat-entry {
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 8px 8px 12px 8px;
+    font-size: 1.05em;
+    color: #ffffff;
+    caret-color: #ffffff;
+    selection-background-color: #3584e4;
+}
+
+.praya-chat-entry StLabel {
+    color: rgba(255, 255, 255, 0.4);
+}
+
+.praya-chat-bar {
+    spacing: 10px;
+    padding-left: 2px;
+}
+
+.praya-chat-model-button {
+    border-radius: 6px;
+    padding: 3px 6px;
+}
+
+.praya-chat-model-button:hover,
+.praya-chat-model-button:focus {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+.praya-chat-menu {
+    border-radius: 10px;
+    padding: 5px;
+    background-color: #2a2a2a;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.praya-chat-menu-heading {
+    padding: 6px 12px 2px 12px;
+    font-size: 0.85em;
+    color: rgba(255, 255, 255, 0.5);
+}
+
+.praya-chat-menu-item {
+    border-radius: 6px;
+    padding: 6px 12px;
+    color: rgba(255, 255, 255, 0.8);
+}
+
+.praya-chat-menu-item:hover,
+.praya-chat-menu-item:focus {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+.praya-chat-menu-current {
     font-weight: bold;
     color: #ffffff;
 }
 
-.praya-chatbot-model {
-    font-size: 0.8em;
-    color: #888888;
-}
-
-.praya-chatbot-close-btn {
-    background-color: transparent;
-    border-radius: 20px;
-    padding: 8px;
-}
-
-.praya-chatbot-close-btn:hover {
-    background-color: #505050;
-}
-
-.praya-chatbot-scroll-container {
-    background-color: transparent;
-}
-
-.praya-chatbot-scroll {
-    background-color: transparent;
-}
-
-.praya-chatbot-scroll StScrollBar {
-    padding: 4px;
-    margin-right: 2px;
-}
-
-.praya-chatbot-messages {
-    padding: 12px 12px 24px 12px;
-    spacing: 8px;
-}
-
-.praya-chatbot-messages > * {
-    /* Ensure each message row doesn't shrink */
-    min-height: 20px;
-}
-
-.praya-chatbot-message-user {
-    background-color: #3584e4;
-    border-radius: 12px 12px 4px 12px;
-    padding: 10px 14px;
-    margin-left: 60px;
-    margin-right: 8px;
-}
-
-.praya-chatbot-message-assistant {
-    background-color: #404040;
-    border-radius: 12px 12px 12px 4px;
-    padding: 10px 14px;
-    margin-right: 60px;
-    margin-left: 8px;
-}
-
-.praya-chatbot-message-text {
+.praya-chat-selection-copy {
+    border-radius: 8px;
+    padding: 5px 12px;
+    background-color: #3a3a3a;
+    border: 1px solid rgba(255, 255, 255, 0.18);
     color: #ffffff;
     font-size: 0.95em;
 }
 
-/* Allow text selection */
-.praya-chatbot-message-text:focus {
-    background-color: transparent;
+.praya-chat-selection-copy:hover {
+    background-color: #4a4a4a;
 }
 
-.praya-chatbot-typing {
-    opacity: 0.7;
+.praya-chat-history {
+    padding: 8px 0 20px 0;
+    spacing: 2px;
 }
 
-.praya-chatbot-typing-text {
-    font-style: italic;
+.praya-chat-history-row {
+    spacing: 6px;
 }
 
-.praya-chatbot-input-area {
-    background-color: #383838;
-    padding: 8px 12px;
-    border-radius: 0 0 16px 16px;
-    border-top: 1px solid #404040;
+.praya-chat-history-item {
+    border-radius: 8px;
+    padding: 6px 10px;
+}
+
+.praya-chat-history-item:hover,
+.praya-chat-history-item:focus {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.praya-chat-autonomous {
+    color: rgba(255, 255, 255, 0.5);
+    font-size: 0.85em;
+}
+
+.praya-chat-model {
+    color: rgba(255, 255, 255, 0.5);
+}
+
+.praya-chat-attachments {
     spacing: 8px;
+    padding-bottom: 8px;
 }
 
-.praya-chatbot-input {
-    background-color: #404040;
-    border-radius: 12px;
-    padding: 10px 14px;
+.praya-chat-thumbnail {
+    border-radius: 8px;
+}
+
+.praya-chat-attachment-remove {
+    border-radius: 99px;
+    padding: 3px;
+    margin: 2px;
+    background-color: rgba(0, 0, 0, 0.7);
     color: #ffffff;
-    font-size: 1em;
-    caret-color: #ffffff;
-    min-height: 48px;
 }
 
-.praya-chatbot-input:focus {
-    background-color: #505050;
+.praya-chat-attachment-remove:hover {
+    background-color: #000000;
 }
 
-.praya-chatbot-input StLabel {
-    color: #888888;
-    padding-top: 0;
+.praya-chat-image {
+    border-radius: 8px;
+    margin: 4px 0;
 }
 
-.praya-chatbot-send-btn {
+.praya-chat-file {
+    border-radius: 10px;
+    padding: 8px 12px;
+    margin: 4px 0;
+    background-color: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: rgba(255, 255, 255, 0.9);
+}
+
+.praya-chat-file:hover,
+.praya-chat-file:focus {
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.praya-chat-file-line {
+    spacing: 10px;
+}
+
+.praya-chat-file-name {
+    font-weight: bold;
+}
+
+.praya-chat-file-path {
+    font-size: 0.85em;
+    color: rgba(255, 255, 255, 0.5);
+}
+
+.praya-chat-mic {
+    border-radius: 8px;
+    padding: 7px;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.praya-chat-mic:hover,
+.praya-chat-mic:focus {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+.praya-chat-mic:checked {
     background-color: #3584e4;
-    border-radius: 12px;
-    padding: 12px;
-    min-height: 48px;
-    min-width: 48px;
+    color: #ffffff;
 }
 
-.praya-chatbot-send-btn:hover {
-    background-color: #4a90e2;
+.praya-chat-send {
+    border-radius: 8px;
+    padding: 7px;
+    background-color: #ffffff;
+    color: #1e1e1e;
+}
+
+.praya-chat-send:hover,
+.praya-chat-send:focus {
+    background-color: #d8d8d8;
 }
 
 /* Bad Posture Overlay Styles */
@@ -608,4 +929,185 @@
 .praya-workspace-glance-marker {
     border: 3px solid -st-accent-color;
     border-radius: 8px;
+}
+
+/* AI agents: the pill in the panel and its list (agentPill.js) */
+.praya-agent-pill {
+    padding: 0 6px;
+    background-color: transparent;
+    color: #ffffff;
+}
+
+.praya-agent-pill-content {
+    spacing: 6px;
+    min-height: 27px;
+    padding: 0 10px;
+    border-radius: 14px;
+    background-color: rgba(255, 255, 255, 0.15);
+    font-size: 0.95em;
+    font-weight: normal;
+    transition: background-color 150ms;
+}
+
+.praya-agent-pill:hover .praya-agent-pill-content,
+.praya-agent-pill:focus .praya-agent-pill-content {
+    background-color: rgba(255, 255, 255, 0.28);
+}
+
+.praya-agent-pill:ask {
+    color: #faeeda;
+}
+
+.praya-agent-pill:ask .praya-agent-pill-content {
+    background-color: #633806;
+}
+
+.praya-agent-pill:ask:hover .praya-agent-pill-content,
+.praya-agent-pill:ask:focus .praya-agent-pill-content {
+    background-color: #854f0b;
+}
+
+.praya-agent-pill:expanded .praya-agent-pill-content,
+.praya-agent-pill:expanded:hover .praya-agent-pill-content,
+.praya-agent-pill:expanded:focus .praya-agent-pill-content {
+    background-color: transparent;
+}
+
+.praya-agent-pill-icons {
+    spacing: 4px;
+}
+
+.praya-agent-pill-more {
+    padding-left: 2px;
+}
+
+.praya-agent-icon-running {
+    color: #85b7eb;
+}
+
+.praya-agent-icon-done {
+    color: #97c459;
+}
+
+.praya-agent-icon-stopped {
+    color: #c0bfbc;
+}
+
+.praya-agent-icon-error {
+    color: #f09595;
+}
+
+/* The top bar expanded into the list (agentExpansion.js draws the shape) */
+.praya-agent-expansion {
+    color: #ffffff;
+}
+
+.praya-agent-list {
+    padding: 8px 10px 12px 10px;
+    spacing: 2px;
+}
+
+.praya-agent-row {
+    spacing: 10px;
+    padding: 8px 12px;
+    border-radius: 12px;
+}
+
+/* A regular menu, for without the notch style (agentMenu.js). It has the
+   colours and padding of the shell's theme. */
+.praya-agent-menu .praya-agent-list {
+    width: 420px;
+    padding: 0;
+}
+
+.praya-agent-expansion .praya-agent-row,
+.praya-agent-expansion .praya-agent-row-remove {
+    color: #ffffff;
+}
+
+.praya-agent-expansion .praya-agent-row:hover,
+.praya-agent-expansion .praya-agent-row:focus {
+    background-color: rgba(255, 255, 255, 0.15);
+    color: #ffffff;
+}
+
+.praya-agent-list .praya-agent-row-ask {
+    background-color: #633806;
+    color: #faeeda;
+}
+
+.praya-agent-list .praya-agent-row-ask:hover,
+.praya-agent-list .praya-agent-row-ask:focus {
+    background-color: #854f0b;
+    color: #faeeda;
+}
+
+.praya-agent-row-remove {
+    padding: 6px;
+    border-radius: 99px;
+    background-color: transparent;
+}
+
+.praya-agent-row-remove:hover,
+.praya-agent-row-remove:focus {
+    background-color: rgba(255, 255, 255, 0.25);
+}
+
+.praya-agent-row-detail {
+    font-size: 0.9em;
+}
+
+/* The menu growing out of the top bar (menuNotch.js draws the background) */
+.praya-panel-notch,
+.praya-panel-notch .praya-panel-header,
+.praya-panel-notch .praya-bottom-section,
+.praya-panel-notch .praya-user-item {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+.praya-panel-notch .praya-search-entry,
+.praya-panel-notch .praya-separator,
+.praya-panel-notch .praya-power-options {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.praya-panel-notch .praya-search-entry:focus,
+.praya-panel-notch .praya-back-button:hover,
+.praya-panel-notch .praya-user-item:hover,
+.praya-panel-notch .praya-grid-item:hover,
+.praya-panel-notch .praya-grid-item.praya-menu-item-focused,
+.praya-panel-notch .praya-menu-item:hover,
+.praya-panel-notch .praya-menu-item.praya-menu-item-focused,
+.praya-panel-notch .praya-submenu-item:hover,
+.praya-panel-notch .praya-submenu-item.praya-menu-item-focused {
+    background-color: rgba(255, 255, 255, 0.15);
+}
+
+/* The corners of what is 8px inside follow those of the notch (22px) */
+.praya-panel-notch .praya-menu-item,
+.praya-panel-notch .praya-menu-item:hover,
+.praya-panel-notch .praya-menu-item.praya-menu-item-focused,
+.praya-panel-notch .praya-grid-item,
+.praya-panel-notch .praya-grid-item:hover,
+.praya-panel-notch .praya-grid-item.praya-menu-item-focused,
+.praya-panel-notch .praya-user-item,
+.praya-panel-notch .praya-user-item:hover,
+.praya-panel-notch .praya-user-item.praya-menu-item-focused,
+.praya-panel-notch .praya-power-options {
+    border-radius: 14px;
+}
+
+.praya-panel-notch .praya-user-item {
+    margin: 0 8px;
+}
+
+/* 8px under the last item as well, with the 2px that it has itself */
+.praya-panel-notch .praya-bottom-section {
+    padding-bottom: 0;
+}
+
+.praya-panel-notch .praya-power-options {
+    margin: 0 8px 6px;
 }

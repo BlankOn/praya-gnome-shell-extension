@@ -16,10 +16,18 @@
 // the glow of the camera and microphone privacy outline drawn around it.
 export const NOTCH_CLEARANCE = 8;
 
+// How much less tall the notch is than the kernel and the device tree say, in
+// native pixels. Measured on a MacBook Air (13-inch, M4).
+const NOTCH_EXCESS = 3;
+
+// The same for the radius of the display's corners.
+const CORNER_EXCESS = 2;
+
 function validCutout(cutout) {
-    let { panelWidth, panelHeight, x, width, rows } = cutout;
+    let { panelWidth, panelHeight, x, width, bottom, rows } = cutout;
     let valid = panelWidth > 0 && panelHeight > 0 && width > 0 &&
-        x + width <= panelWidth && rows > 0 && rows < panelHeight;
+        x + width <= panelWidth && rows > 0 && rows < panelHeight &&
+        bottom > 0 && bottom <= rows;
     return valid ? cutout : null;
 }
 
@@ -29,8 +37,8 @@ export function parseCutoutGeometry(text) {
     let items = String(text ?? '').trim().split(/\s+/);
     if (items.length !== 9 || items.some(item => !/^\d+$/.test(item)))
         return null;
-    let [panelWidth, panelHeight, x, , width, , , , rows] = items.map(Number);
-    return validCutout({ panelWidth, panelHeight, x, width, rows });
+    let [panelWidth, panelHeight, x, y, width, height, , radius, rows] = items.map(Number);
+    return validCutout({ panelWidth, panelHeight, x, width, bottom: y + height, radius, rows });
 }
 
 // The same from the device tree, for kernels without cutout_geometry:
@@ -45,8 +53,19 @@ export function parseDeviceTreeCutout(cutoutBytes, heightBytes) {
         panelHeight: read(cutoutBytes, 1),
         x: read(cutoutBytes, 2),
         width: read(cutoutBytes, 4),
+        bottom: read(cutoutBytes, 3) + read(cutoutBytes, 5),
+        radius: read(cutoutBytes, 7),
         rows: read(heightBytes, 0),
     });
+}
+
+// A radius in native pixels from the device tree, big-endian: of the display's
+// upper corners (apple,panel-corner-radius). 0 when not known.
+export function parseCornerRadius(bytes) {
+    if (!bytes || bytes.length < 4)
+        return 0;
+    let radius = new DataView(bytes.buffer, bytes.byteOffset, bytes.length).getUint32(0, false);
+    return Math.max(0, radius - CORNER_EXCESS);
 }
 
 // Where the notch is on a monitor of the given logical size, clearance
@@ -65,7 +84,72 @@ export function projectNotch(cutout, monitorWidth, monitorHeight) {
         left: Math.floor(cutout.x * scale) - NOTCH_CLEARANCE,
         right: Math.ceil((cutout.x + cutout.width) * scale) + NOTCH_CLEARANCE,
         height: Math.ceil(cutout.rows * scale - 1e-6),
+        // The notch itself. It is less tall than the rows beside it.
+        edges: {
+            left: cutout.x * scale,
+            right: (cutout.x + cutout.width) * scale,
+            bottom: (cutout.bottom - NOTCH_EXCESS) * scale,
+            radius: cutout.radius * scale,
+        },
     };
+}
+
+// The "Macbook Settings": how much the user may add to or take from what was
+// found, in logical pixels. Keep in sync with praya-preferences.py.
+export const NOTCH_ADJUSTMENTS = {
+    notchWidthAdjust: 10,
+    panelCornerAdjust: 5,
+    notchTopCornerAdjust: 5,
+    notchBottomCornerAdjust: 5,
+};
+
+// @notch from projectNotch() with the user's adjustments from @config.
+export function adjustNotch(notch, config) {
+    let [width, panelCorner, topCorner, bottomCorner] = Object.entries(NOTCH_ADJUSTMENTS)
+        .map(([key, limit]) => {
+            let value = Number(config?.[key]);
+            return Number.isFinite(value) ? Math.max(-limit, Math.min(limit, value)) : 0;
+        });
+    return {
+        ...notch,
+        left: Math.floor(notch.left - width / 2),
+        right: Math.ceil(notch.right + width / 2),
+        edges: {
+            ...notch.edges,
+            left: notch.edges.left - width / 2,
+            right: notch.edges.right + width / 2,
+        },
+        adjust: { panelCorner, topCorner, bottomCorner },
+    };
+}
+
+// Radii of the round ends of a floating panel, @bar, in the corners of the
+// display. The upper ones have the same centre as those, so that the gap is even
+// all around. The lower ones are as round, or what is left of the height. Both
+// are @radius when the display's corners are not known.
+export function panelEndRadii({ bar, notch, radius }) {
+    let base = notch.cornerRadius ? Math.max(0, notch.cornerRadius - bar.y) : radius;
+    let upper = Math.min(bar.height - radius,
+        Math.max(0, base + (notch.adjust?.panelCorner ?? 0)));
+    return { upper, lower: Math.min(upper, bar.height - upper) };
+}
+
+// The two pieces of a floating panel, @bar, beside the notch. They are as far
+// from the notch as from the top of the display. The upper corners next to the
+// notch have @radius, the lower ones mirror those of the notch. In the order of
+// CSS: top left, top right, bottom right, bottom left.
+export function splitPanelPieces({ bar, notch, radius }) {
+    let margin = bar.y;
+    let end = panelEndRadii({ bar, notch, radius });
+    let top = Math.max(0, radius + (notch.adjust?.topCorner ?? 0));
+    let bottom = Math.min(bar.height - top,
+        Math.max(0, (notch.edges.radius || radius) + (notch.adjust?.bottomCorner ?? 0)));
+    let before = Math.round(notch.edges.left - margin);
+    let after = Math.round(notch.edges.right + margin);
+    return [
+        { ...bar, width: before - bar.x, radii: [end.upper, top, bottom, end.lower] },
+        { ...bar, x: after, width: bar.x + bar.width - after, radii: [top, end.upper, end.lower, bottom] },
+    ];
 }
 
 // The notch as seen from the other edge, for right-to-left layouts.

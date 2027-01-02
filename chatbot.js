@@ -1,24 +1,21 @@
 /* chatbot.js
  *
- * Chatbot components for Praya extension
+ * The settings of the AI chat, and its requests to the AI provider
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
-import GObject from 'gi://GObject';
 import GLib from 'gi://GLib';
-import St from 'gi://St';
+import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
-import Clutter from 'gi://Clutter';
+
+import {
+    MAX_IMAGE_BYTES, imageExtension, imageType, usedImages,
+} from './chatImages.js';
+import { chatKey } from './chatVoice.js';
 import Soup from 'gi://Soup?version=3.0';
 
-import { _ } from './translations.js';
-import { enableTouchScroll, lockHorizontalScroll } from './touch-helper.js';
-import {
-    CHATBOT_SETTINGS_FILE,
-    CHATBOT_PANEL_WIDTH,
-    CHATBOT_HEADER_HEIGHT,
-    CHATBOT_INPUT_HEIGHT,
-} from './constants.js';
+import { CHATBOT_SETTINGS_FILE } from './constants.js';
+import { parseChats, removeChat, saveChat, serializeChats } from './chatHistory.js';
 import {
     PROVIDERS,
     resolveApiKey,
@@ -26,19 +23,33 @@ import {
     resolveEndpoint,
     isConfigured as isChatbotConfigured,
     buildRequest,
+    buildSearchRequest,
     parseResponse,
+    parseSearchResponse,
+    heardWrongScript,
+    localeLanguage,
+    parseTranscription,
+    voiceLanguage,
+    TRANSCRIBE_ENDPOINT,
+    TRANSCRIBE_MODEL,
+    TRANSCRIBE_PROVIDER,
+    providerSearches,
+    modelChoices,
+    isCustomProvider,
+    canTranscribe,
 } from './chatbotEndpoint.js';
 
 // Give up on a request after this many seconds, so an unreachable custom
 // endpoint does not leave the typing indicator running forever.
-const REQUEST_TIMEOUT_SECONDS = 60;
+// Replies come all at once, so a long one takes a while.
+const REQUEST_TIMEOUT_SECONDS = 300;
 
 // ChatbotSettings class for managing chatbot configuration
 export class ChatbotSettings {
     constructor() {
         this._settings = {
             provider: 'anthropic',
-            model: 'claude-sonnet-4-20250514',
+            model: 'claude-sonnet-5-6',
             apiKeys: {}
         };
         this._load();
@@ -71,7 +82,9 @@ export class ChatbotSettings {
             let json = JSON.stringify(this._settings);
             let encoder = new TextEncoder();
             let contents = encoder.encode(json);
-            file.replace_contents(contents, null, false, Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+            // Only the user may read it: it has the API keys
+            file.replace_contents(contents, null, false,
+                Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, null);
         } catch (e) {
             log(`Praya: Error saving chatbot settings: ${e.message}`);
         }
@@ -110,6 +123,73 @@ export class ChatbotSettings {
         return resolveModel(this._settings, this._settings.provider);
     }
 
+    get providerName() {
+        return PROVIDERS[this._settings.provider]?.name ?? '';
+    }
+
+    // What the AI may use: 'web', 'terminal', 'gnome' and 'mcp'. Nothing by default.
+    get toolSources() {
+        let tools = this._settings.tools;
+        return ['web', 'terminal', 'gnome', 'calendar', 'mcp'].filter(source => tools?.[source] === true);
+    }
+
+    // What the AI could use, but is turned off: it tells the user so
+    get toolSourcesOff() {
+        let on = this.toolSources;
+        return ['web', 'terminal', 'gnome', 'calendar'].filter(source => !on.includes(source));
+    }
+
+    // The models to choose from. None for a custom provider: its model is typed.
+    get models() {
+        return PROVIDERS[this._settings.provider]?.models ?? [];
+    }
+
+    // What the chat can switch to: {provider, providerName, models} of each
+    // provider that is set up
+    get choices() {
+        return modelChoices(this._settings);
+    }
+
+    /** Choose another model, of this provider or of another one that is set up, and keep that. */
+    chooseModel(model, provider = this._settings.provider) {
+        // What the preferences changed meanwhile stays
+        this._load();
+        const choice = this.choices.find(other => other.provider === provider);
+        if (!choice?.models.includes(model))
+            return;
+        this._settings.provider = provider;
+        // That of a custom provider is kept with its address
+        if (!isCustomProvider(provider))
+            this._settings.model = model;
+        this.save();
+    }
+
+    // The key that opens the chat: Super_R, Alt_R or Control_R
+    get chatKey() {
+        return chatKey(this._settings);
+    }
+
+    // The language spoken to the voice input, '' to have it guessed
+    get voiceLanguage() {
+        return voiceLanguage(this._settings);
+    }
+
+    // Whether the chat can be spoken to. Off by default: it needs a key of
+    // OpenAI, which not everyone has.
+    get voiceInput() {
+        return this._settings.voiceInput === true && canTranscribe(this._settings);
+    }
+
+    // The key for the voice input, which is of OpenAI whatever the chat uses
+    get voiceKey() {
+        return resolveApiKey(this._settings, TRANSCRIBE_PROVIDER) || '';
+    }
+
+    // Whether tools run without asking the user first
+    get autonomous() {
+        return this._settings.autonomous === true;
+    }
+
     isConfigured() {
         return isChatbotConfigured(this._settings, this._settings.provider);
     }
@@ -126,478 +206,357 @@ export class ChatbotAPI {
         this._session = new Soup.Session({timeout: REQUEST_TIMEOUT_SECONDS});
     }
 
-    sendMessage(messages, callback) {
-        let protocol = this._settings.protocol;
-        let endpoint = this._settings.endpoint;
-
-        if (!protocol) {
-            callback(null, 'Invalid provider');
-            return;
-        }
-        if (!endpoint) {
-            callback(null, 'Invalid endpoint URL');
-            return;
-        }
+    /**
+     * @param {object} request - {messages, tools, system} for buildRequest()
+     * @param {StopSignal} signal - to give up on it
+     * @returns {Promise<object>} what parseResponse() returns
+     */
+    async ask({messages, tools, system}, signal) {
+        let {protocol, endpoint, effectiveModel: model, apiKey} = this._settings;
+        if (!protocol)
+            return {content: null, error: 'Invalid provider'};
+        if (!endpoint)
+            return {content: null, error: 'Invalid endpoint URL'};
 
         let uri;
         try {
             uri = GLib.Uri.parse(endpoint, GLib.UriFlags.NONE);
         } catch (e) {
-            callback(null, `Invalid endpoint URL: ${e.message}`);
-            return;
+            return {content: null, error: `Invalid endpoint URL: ${e.message}`};
         }
 
+        // The images of the messages are files: read for the request
+        let {headers, body} = buildRequest(
+            protocol, model, apiKey, new ChatImages().resolve(messages), {tools, system});
+        try {
+            let {status, text} = await this._post(uri, headers, body, signal);
+            return parseResponse(protocol, status, text, model);
+        } catch (e) {
+            return {content: null, error: e.message};
+        }
+    }
+
+    /** Whether search() can be used with the provider that is set. */
+    get searches() {
+        return providerSearches(this._settings.provider) && !!this._settings.endpoint;
+    }
+
+    /**
+     * Search the internet with the provider's own search.
+     *
+     * @param {string} query
+     * @param {StopSignal} signal
+     * @returns {Promise<object>} {content, error}
+     */
+    async search(query, signal) {
+        let {protocol, endpoint, effectiveModel: model, apiKey} = this._settings;
+        try {
+            let uri = GLib.Uri.parse(endpoint, GLib.UriFlags.NONE);
+            let {headers, body} = buildSearchRequest(protocol, model, apiKey, query);
+            let {status, text} = await this._post(uri, headers, body, signal);
+            return parseSearchResponse(protocol, status, text);
+        } catch (e) {
+            return {content: null, error: e.message};
+        }
+    }
+
+    /**
+     * What was said in a recording, as text.
+     *
+     * @param {string} path - of a WAV file
+     * @param {string} [prompt] - words that tell what to expect
+     * @param {StopSignal} [signal]
+     * @returns {Promise<object>} {text, error}
+     */
+    async transcribe(path, prompt = '', signal = null) {
+        let key = this._settings.voiceKey;
+        if (!key)
+            return {text: null, error: 'The voice input needs the API key of OpenAI'};
+        try {
+            let [, bytes] = Gio.File.new_for_path(path).load_contents(null);
+            let ask = async language => {
+                let multipart = Soup.Multipart.new(Soup.FORM_MIME_TYPE_MULTIPART);
+                multipart.append_form_string('model', TRANSCRIBE_MODEL);
+                if (language)
+                    multipart.append_form_string('language', language);
+                if (prompt)
+                    multipart.append_form_string('prompt', prompt);
+                multipart.append_form_file('file', 'voice.wav', 'audio/wav', new GLib.Bytes(bytes));
+                let message = Soup.Message.new_from_multipart(TRANSCRIBE_ENDPOINT, multipart);
+                message.request_headers.append('Authorization', `Bearer ${key}`);
+                let {status, text} = await this._send(message, signal);
+                return parseTranscription(status, text);
+            };
+            let language = this._settings.voiceLanguage;
+            let heard = await ask(language);
+            // Guessed a language of other letters: once more, in that of the
+            // desktop
+            let desktop = localeLanguage(GLib.get_language_names());
+            if (!language && heard.text && heardWrongScript(heard.text, desktop))
+                heard = await ask(desktop);
+            return heard;
+        } catch (e) {
+            return {text: null, error: e.message};
+        }
+    }
+
+    // Returns {status, text}. Throws when there is no answer.
+    _post(uri, headers, body, signal) {
         let message = new Soup.Message({method: 'POST', uri});
-        let {headers, body} = buildRequest(protocol, this._settings.effectiveModel,
-            this._settings.apiKey, messages);
         for (let [name, value] of headers)
             message.request_headers.append(name, value);
         message.set_request_body_from_bytes('application/json',
             new GLib.Bytes(new TextEncoder().encode(body)));
+        return this._send(message, signal);
+    }
 
-        this._session.send_and_read_async(message, GLib.PRIORITY_DEFAULT, null, (session, result) => {
-            try {
-                let bytes = session.send_and_read_finish(result);
-                let text = new TextDecoder('utf-8').decode(bytes.get_data() ?? new Uint8Array());
-                let {content, error} = parseResponse(protocol, message.get_status(), text);
-                callback(content, error);
-            } catch (e) {
-                callback(null, e.message);
-            }
-        });
+    async _send(message, signal) {
+
+        let cancellable = new Gio.Cancellable();
+        let forget = signal?.onStop(() => cancellable.cancel()) ?? (() => {});
+        try {
+            let bytes = await new Promise((resolve, reject) => {
+                this._session.send_and_read_async(message, GLib.PRIORITY_DEFAULT, cancellable,
+                    (session, result) => {
+                        try {
+                            resolve(session.send_and_read_finish(result));
+                        } catch (e) {
+                            reject(e);
+                        }
+                    });
+            });
+            let text = new TextDecoder('utf-8').decode(bytes.get_data() ?? new Uint8Array());
+            return {status: message.get_status(), text};
+        } finally {
+            forget();
+        }
     }
 }
 
-// PrayaChatbotPanel - Full chat interface
-export const PrayaChatbotPanel = GObject.registerClass(
-class PrayaChatbotPanel extends St.BoxLayout {
-    _init(settings, onClose, panelHeight) {
-        super._init({
-            style_class: 'praya-chatbot-panel',
-            orientation: Clutter.Orientation.VERTICAL,
-            x_expand: true,
-            y_expand: false,
-        });
+/**
+ * The past conversations, in ~/.local/state/praya/chats.json. Only the user
+ * can read that file: it has what the tools gave.
+ */
+export class ChatHistoryFile {
+    constructor() {
+        this._file = Gio.File.new_for_path(GLib.build_filenamev(
+            [GLib.get_user_state_dir(), 'praya', 'chats.json']));
+        this._chats = null;
+    }
 
-        this._settings = settings;
-        this._onClose = onClose;
-        this._api = new ChatbotAPI(settings);
-        this._messages = [];
-        this._isWaiting = false;
-        this._scrollTimeoutId = null;
-        this._redrawTimerId = null;
-        this._panelHeight = panelHeight || 600;
+    /** The newest first. */
+    get chats() {
+        if (!this._chats) {
+            try {
+                let [, bytes] = this._file.load_contents(null);
+                this._chats = parseChats(new TextDecoder().decode(bytes));
+            } catch (e) {
+                this._chats = [];
+            }
+        }
+        return this._chats;
+    }
 
-        // Set explicit height on the panel
-        this.set_height(this._panelHeight);
+    get(id) {
+        return this.chats.find(chat => chat.id === id) ?? null;
+    }
 
-        // Header with fixed height
-        let header = new St.BoxLayout({
-            style_class: 'praya-chatbot-header',
-            x_expand: true,
-            height: CHATBOT_HEADER_HEIGHT,
-        });
+    save(chat) {
+        this._chats = saveChat(this.chats, chat);
+        this._write();
+    }
 
-        let titleBox = new St.BoxLayout({
-            x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
+    remove(id) {
+        this._chats = removeChat(this.chats, id);
+        this._write();
+        // Its images are of no use any more
+        new ChatImages().prune(this._chats);
+    }
 
-        let aiIcon = new St.Icon({
-            icon_name: 'user-available-symbolic',
-            icon_size: 20,
-            style_class: 'praya-chatbot-icon',
-        });
-        titleBox.add_child(aiIcon);
-
-        let titleContainer = new St.BoxLayout({
-            orientation: Clutter.Orientation.VERTICAL,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-
-        let titleLabel = new St.Label({
-            text: _('Artificial Intelligence'),
-            style_class: 'praya-chatbot-title',
-        });
-        titleContainer.add_child(titleLabel);
-
-        let modelLabel = new St.Label({
-            text: settings.effectiveModel,
-            style_class: 'praya-chatbot-model',
-        });
-        titleContainer.add_child(modelLabel);
-
-        titleBox.add_child(titleContainer);
-        header.add_child(titleBox);
-
-        let closeButton = new St.Button({
-            style_class: 'praya-chatbot-close-btn',
-            child: new St.Icon({
-                icon_name: 'window-close-symbolic',
-                icon_size: 16,
-            }),
-        });
-        closeButton.connect('clicked', () => {
-            // Defer the callback to allow click event to complete before destroying UI
-            if (this._onClose) {
-                GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-                    this._onClose();
-                    return GLib.SOURCE_REMOVE;
+    _write() {
+        // One at a time, and the last one wins
+        if (this._writing) {
+            this._again = true;
+            return;
+        }
+        try {
+            GLib.mkdir_with_parents(this._file.get_parent().get_path(), 0o700);
+            let bytes = new GLib.Bytes(new TextEncoder().encode(serializeChats(this._chats)));
+            this._writing = true;
+            this._file.replace_contents_bytes_async(bytes, null, false,
+                Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, null,
+                (file, result) => {
+                    this._writing = false;
+                    try {
+                        file.replace_contents_finish(result);
+                    } catch (e) {
+                        console.warn(`Praya: could not save the chats: ${e.message}`);
+                    }
+                    if (this._again) {
+                        this._again = false;
+                        this._write();
+                    }
                 });
-            }
-        });
-        header.add_child(closeButton);
+        } catch (e) {
+            this._writing = false;
+            console.warn(`Praya: could not save the chats: ${e.message}`);
+        }
+    }
+}
 
-        this.add_child(header);
+// The longest side of an image that was too big, when made smaller
+const SHRUNK_SIDE = 2000;
+// Of an image from the internet
+const MAX_DOWNLOAD_BYTES = 12 * 1024 * 1024;
+// Not yet in a kept chat: it may still be on its way into one
+const PRUNE_AFTER_SECONDS = 24 * 60 * 60;
 
-        // Message history scroll view
-        this._scrollView = new St.ScrollView({
-            style_class: 'praya-chatbot-scroll',
-            hscrollbar_policy: St.PolicyType.NEVER,
-            vscrollbar_policy: St.PolicyType.ALWAYS,
-            x_expand: true,
-            y_expand: true,
-            clip_to_allocation: true,
-        });
-        lockHorizontalScroll(this._scrollView);
-        enableTouchScroll(this._scrollView);
-
-        // Create messages container - y_expand: false ensures it doesn't fill the viewport
-        this._messagesBox = new St.BoxLayout({
-            style_class: 'praya-chatbot-messages',
-            orientation: Clutter.Orientation.VERTICAL,
-            x_expand: false,
-            y_expand: false,
-        });
-        // Set fixed width so text labels can calculate wrapped height correctly
-        this._messagesBox.set_width(CHATBOT_PANEL_WIDTH);
-
-        // Use set_child() for proper StScrollable interface implementation
-        this._scrollView.set_child(this._messagesBox);
-        this.add_child(this._scrollView);
-
-        // Periodic redraw to reduce scrolling artifacts
-        this._redrawTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, () => {
-            if (this._scrollView) {
-                this._scrollView.queue_redraw();
-            }
-            return GLib.SOURCE_CONTINUE;
-        });
-
-
-        // Input area with fixed height for 2-line textarea
-        let inputArea = new St.BoxLayout({
-            style_class: 'praya-chatbot-input-area',
-            x_expand: true,
-            height: CHATBOT_INPUT_HEIGHT,
-        });
-
-        this._inputEntry = new St.Entry({
-            style_class: 'praya-chatbot-input',
-            hint_text: _('Type a message... (Shift+Enter for new line)'),
-            can_focus: true,
-            x_expand: true,
-            y_align: Clutter.ActorAlign.START,
-        });
-        // Enable multi-line input
-        this._inputEntry.clutter_text.set_single_line_mode(false);
-        this._inputEntry.clutter_text.set_line_wrap(true);
-        this._inputEntry.clutter_text.set_line_wrap_mode(2); // WORD_CHAR - wraps long words
-        this._inputEntry.clutter_text.set_y_align(Clutter.ActorAlign.START);
-        // Captured on the way to the ClutterText: since GNOME 51 it acts on
-        // Enter itself, before 'key-press-event' is emitted.
-        this._inputEntry.connect('captured-event', (actor, event) => {
-            if (event.type() !== Clutter.EventType.KEY_PRESS ||
-                this._inputEntry.clutter_text.has_preedit())
-                return Clutter.EVENT_PROPAGATE;
-
-            let symbol = event.get_key_symbol();
-            let shiftPressed = (event.get_state() & Clutter.ModifierType.SHIFT_MASK) !== 0;
-
-            if ((symbol === Clutter.KEY_Return || symbol === Clutter.KEY_KP_Enter) && !shiftPressed) {
-                // Enter without Shift sends the message
-                this._sendCurrentMessage();
-                return Clutter.EVENT_STOP;
-            }
-            // Shift+Enter allows new line (default behavior)
-            return Clutter.EVENT_PROPAGATE;
-        });
-        inputArea.add_child(this._inputEntry);
-
-        let sendButton = new St.Button({
-            style_class: 'praya-chatbot-send-btn',
-            child: new St.Icon({
-                icon_name: 'mail-send-symbolic',
-                icon_size: 16,
-            }),
-            y_align: Clutter.ActorAlign.END,
-        });
-        sendButton.connect('clicked', () => this._sendCurrentMessage());
-        inputArea.add_child(sendButton);
-
-        this.add_child(inputArea);
+/**
+ * The images of the chats: those the user gave, as files that only the user
+ * can read, and those shown from the internet.
+ */
+export class ChatImages {
+    constructor() {
+        this._dir = GLib.build_filenamev([GLib.get_user_state_dir(), 'praya', 'chat-images']);
+        this._cache = GLib.build_filenamev([GLib.get_user_cache_dir(), 'praya', 'chat-images']);
     }
 
-    sendInitialMessage(message) {
-        if (message && message.trim() !== '') {
-            this._addMessage('user', message);
-            this._sendToAPI();
+    _write(dir, data, type) {
+        GLib.mkdir_with_parents(dir, 0o700);
+        let name = GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, new GLib.Bytes(data));
+        let path = GLib.build_filenamev([dir, `${name}.${imageExtension(type)}`]);
+        Gio.File.new_for_path(path).replace_contents(data, null, false,
+            Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+        return path;
+    }
 
-            // Focus input after initial message
-            GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-                this._inputEntry.grab_key_focus();
-                return GLib.SOURCE_REMOVE;
-            });
+    // As a kind the providers take, and not too big for them
+    _fit(data, type) {
+        if (imageExtension(type) && data.length <= MAX_IMAGE_BYTES)
+            return {data, type};
+        let loader = new GdkPixbuf.PixbufLoader();
+        loader.write(data);
+        loader.close();
+        let pixbuf = loader.get_pixbuf();
+        if (!pixbuf)
+            throw new Error('Not an image');
+        let scale = Math.min(1, SHRUNK_SIDE / Math.max(pixbuf.get_width(), pixbuf.get_height()));
+        if (data.length > MAX_IMAGE_BYTES && scale < 1) {
+            pixbuf = pixbuf.scale_simple(Math.round(pixbuf.get_width() * scale),
+                Math.round(pixbuf.get_height() * scale), GdkPixbuf.InterpType.BILINEAR);
+        }
+        // A photo is small as JPEG, which has nothing to see through
+        let jpeg = data.length > MAX_IMAGE_BYTES && !pixbuf.get_has_alpha();
+        let [, buffer] = jpeg
+            ? pixbuf.save_to_bufferv('jpeg', ['quality'], ['85'])
+            : pixbuf.save_to_bufferv('png', [], []);
+        if (buffer.length > MAX_IMAGE_BYTES)
+            throw new Error('The image is too big');
+        return {data: buffer, type: jpeg ? 'image/jpeg' : 'image/png'};
+    }
+
+    /**
+     * Keep an image that the user gave.
+     *
+     * @param {Uint8Array} data
+     * @param {string} type - as image/png
+     * @returns {string} the path of its file
+     */
+    save(data, type) {
+        let fit = this._fit(data, type);
+        return this._write(this._dir, fit.data, fit.type);
+    }
+
+    /** Keep a copy of an image that is a file. */
+    copy(path) {
+        let [, data] = Gio.File.new_for_path(path).load_contents(null);
+        return this.save(data, imageType(path));
+    }
+
+    /** @returns {?object} {type, data}, data in base64, or null when it is gone */
+    read(path) {
+        try {
+            let type = imageType(path);
+            let [, data] = Gio.File.new_for_path(path).load_contents(null);
+            return type && data.length <= MAX_IMAGE_BYTES ? {type, data: GLib.base64_encode(data)} : null;
+        } catch (e) {
+            return null;
         }
     }
 
-    focusInput() {
-        this._inputEntry.grab_key_focus();
+    /** The messages with their images read, for a request. */
+    resolve(messages) {
+        return (messages ?? []).map(message => (Array.isArray(message.images)
+            ? {...message, images: message.images.map(path => this.read(path)).filter(Boolean)}
+            : message));
     }
 
-    getMessages() {
-        return [...this._messages];
-    }
-
-    restoreMessages(messages) {
-        if (!messages || messages.length === 0) return;
-
-        // Restore messages to both internal array and UI
-        this._messages = [...messages];
-
-        for (let msg of messages) {
-            this._addMessageToUI(msg.role, msg.content);
+    /** @returns {?object} {width, height} of an image file, or null */
+    size(path) {
+        try {
+            let [format, width, height] = GdkPixbuf.Pixbuf.get_file_info(path);
+            return format && width > 0 && height > 0 ? {width, height} : null;
+        } catch (e) {
+            return null;
         }
     }
 
-    _addMessageToUI(role, content) {
-        // Calculate max width for message bubble (panel width - margins)
-        let maxWidth = CHATBOT_PANEL_WIDTH - 80;
-
-        let messageContainer = new St.BoxLayout({
-            x_expand: true,
-            y_expand: false,
-            x_align: role === 'user' ? Clutter.ActorAlign.END : Clutter.ActorAlign.START,
-        });
-
-        let messageBox = new St.BoxLayout({
-            style_class: role === 'user' ? 'praya-chatbot-message-user' : 'praya-chatbot-message-assistant',
-            orientation: Clutter.Orientation.VERTICAL,
-            y_expand: false,
-        });
-        messageBox.set_width(maxWidth);
-
-        // Parse markdown to Pango markup for styling
-        let formattedContent = this._parseMarkdown(content);
-
-        let messageLabel = new St.Label({
-            style_class: 'praya-chatbot-message-text',
-            y_expand: false,
-        });
-        // Use markup for styled text
-        messageLabel.clutter_text.set_markup(formattedContent);
-        messageLabel.clutter_text.set_line_wrap(true);
-        messageLabel.clutter_text.set_line_wrap_mode(0); // WORD
-        // Set width for proper line wrap height calculation (maxWidth minus padding)
-        messageLabel.set_width(maxWidth - 28);
-        // Allow text selection and copying
-        messageLabel.clutter_text.set_selectable(true);
-        messageLabel.clutter_text.set_reactive(true);
-        messageBox.add_child(messageLabel);
-
-        messageContainer.add_child(messageBox);
-        this._messagesBox.add_child(messageContainer);
-
-        // Force height calculation after layout
-        GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-            if (messageLabel && messageLabel.get_parent()) {
-                // Get the natural height of the label and lock it
-                let [, natHeight] = messageLabel.get_preferred_height(maxWidth - 28);
-                if (natHeight > 0) {
-                    messageLabel.set_height(natHeight);
-                    // Also set container heights
-                    let boxHeight = natHeight + 20; // padding
-                    messageBox.set_height(boxHeight);
-                    messageContainer.set_height(boxHeight);
+    /** Remove the images that no kept chat uses. */
+    prune(chats) {
+        let used = usedImages(chats);
+        let now = GLib.get_real_time() / 1000000;
+        for (let dir of [this._dir, this._cache]) {
+            try {
+                let files = Gio.File.new_for_path(dir).enumerate_children(
+                    'standard::name,time::modified', Gio.FileQueryInfoFlags.NONE, null);
+                let info;
+                while ((info = files.next_file(null))) {
+                    let path = GLib.build_filenamev([dir, info.get_name()]);
+                    let age = now - info.get_attribute_uint64('time::modified');
+                    if (!used.has(path) && age > PRUNE_AFTER_SECONDS)
+                        Gio.File.new_for_path(path).delete(null);
                 }
+            } catch (e) {
+                // No images yet
             }
-            return GLib.SOURCE_REMOVE;
-        });
-
-        // Scroll to bottom after layout update
-        this._scrollToBottom();
-    }
-
-    _scrollToBottom() {
-        // Cancel any pending scroll operation
-        if (this._scrollTimeoutId) {
-            GLib.source_remove(this._scrollTimeoutId);
-            this._scrollTimeoutId = null;
-        }
-
-        // Use idle_add to wait for layout completion, then scroll
-        this._scrollTimeoutId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-            this._scrollTimeoutId = null;
-
-            if (!this._scrollView || !this._scrollView.vscroll) {
-                return GLib.SOURCE_REMOVE;
-            }
-
-            let vscroll = this._scrollView.vscroll;
-            let adjustment = vscroll.adjustment;
-
-            // Validate adjustment values are ready
-            if (adjustment.upper <= 0) {
-                // Layout not ready, retry after a short delay
-                this._scrollTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
-                    this._scrollTimeoutId = null;
-                    this._scrollToBottom();
-                    return GLib.SOURCE_REMOVE;
-                });
-                return GLib.SOURCE_REMOVE;
-            }
-
-            let maxScroll = adjustment.upper - adjustment.page_size;
-            if (maxScroll > 0) {
-                // Animated scroll to bottom
-                adjustment.ease(maxScroll, {
-                    duration: 300,
-                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                    onComplete: () => {
-                        // Force redraw to reduce artifacts
-                        if (this._scrollView) {
-                            this._scrollView.queue_redraw();
-                        }
-                    },
-                });
-            }
-
-            return GLib.SOURCE_REMOVE;
-        });
-    }
-
-    _parseMarkdown(text) {
-        // Escape special Pango markup characters first
-        let escaped = text
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;');
-
-        // Parse code blocks (```code```) - must be done before inline code
-        escaped = escaped.replace(/```([\s\S]*?)```/g, '<tt>$1</tt>');
-
-        // Parse inline code (`code`)
-        escaped = escaped.replace(/`([^`]+)`/g, '<tt>$1</tt>');
-
-        // Parse bold (**text** or __text__) - must be done before italic
-        escaped = escaped.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
-        escaped = escaped.replace(/__(.+?)__/g, '<b>$1</b>');
-
-        // Parse italic (*text* or _text_)
-        escaped = escaped.replace(/\*(.+?)\*/g, '<i>$1</i>');
-        escaped = escaped.replace(/\b_(.+?)_\b/g, '<i>$1</i>');
-
-        return escaped;
-    }
-
-    _sendCurrentMessage() {
-        if (this._isWaiting) return;
-
-        let text = this._inputEntry.get_text().trim();
-        if (text === '') return;
-
-        this._inputEntry.set_text('');
-        this._addMessage('user', text);
-        this._sendToAPI();
-    }
-
-    _addMessage(role, content) {
-        this._messages.push({role, content});
-        this._addMessageToUI(role, content);
-    }
-
-    _addTypingIndicator() {
-        this._typingContainer = new St.BoxLayout({
-            x_expand: true,
-            y_expand: false,
-            x_align: Clutter.ActorAlign.START,
-        });
-
-        this._typingBox = new St.BoxLayout({
-            style_class: 'praya-chatbot-message-assistant praya-chatbot-typing',
-            y_expand: false,
-        });
-
-        this._typingLabel = new St.Label({
-            text: _('Thinking') + '.',
-            style_class: 'praya-chatbot-message-text praya-chatbot-typing-text',
-        });
-        this._typingBox.add_child(this._typingLabel);
-
-        this._typingContainer.add_child(this._typingBox);
-        this._messagesBox.add_child(this._typingContainer);
-
-        // Animate the dots
-        this._typingDotCount = 1;
-        this._typingAnimationId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
-            if (!this._typingLabel) {
-                this._typingAnimationId = null;
-                return GLib.SOURCE_REMOVE;
-            }
-            this._typingDotCount = (this._typingDotCount % 3) + 1;
-            let dots = '.'.repeat(this._typingDotCount);
-            this._typingLabel.set_text(`${_('Thinking')}${dots}`);
-            return GLib.SOURCE_CONTINUE;
-        });
-
-        // Scroll to bottom
-        this._scrollToBottom();
-    }
-
-    _removeTypingIndicator() {
-        // Stop the animation timer
-        if (this._typingAnimationId) {
-            GLib.source_remove(this._typingAnimationId);
-            this._typingAnimationId = null;
-        }
-        this._typingLabel = null;
-        this._typingBox = null;
-        if (this._typingContainer) {
-            this._typingContainer.destroy();
-            this._typingContainer = null;
         }
     }
 
-    _sendToAPI() {
-        this._isWaiting = true;
-        this._addTypingIndicator();
-
-        this._api.sendMessage(this._messages, (response, error) => {
-            this._removeTypingIndicator();
-            this._isWaiting = false;
-
-            if (error) {
-                this._addMessage('assistant', `Error: ${error}`);
-            } else if (response) {
-                this._addMessage('assistant', response);
-            }
+    /**
+     * Fetch an image from the internet, to show it.
+     *
+     * @param {string} url - http or https
+     * @returns {Promise<string>} the path of its file
+     */
+    async download(url) {
+        if (!/^https?:\/\//.test(url))
+            throw new Error('Not an address on the internet');
+        let session = new Soup.Session({timeout: REQUEST_TIMEOUT_SECONDS});
+        let message = Soup.Message.new('GET', url);
+        if (!message)
+            throw new Error('Not an address');
+        let bytes = await new Promise((resolve, reject) => {
+            session.send_and_read_async(message, GLib.PRIORITY_DEFAULT, null, (source, result) => {
+                try {
+                    resolve(source.send_and_read_finish(result));
+                } catch (e) {
+                    reject(e);
+                }
+            });
         });
+        if (message.get_status() !== 200)
+            throw new Error(`HTTP ${message.get_status()}`);
+        let data = bytes.get_data() ?? new Uint8Array();
+        if (data.length === 0 || data.length > MAX_DOWNLOAD_BYTES)
+            throw new Error('The image is too big');
+        // Whatever it says it is: only what reads as an image is kept
+        let loader = new GdkPixbuf.PixbufLoader();
+        loader.write(data);
+        loader.close();
+        let pixbuf = loader.get_pixbuf();
+        if (!pixbuf)
+            throw new Error('Not an image');
+        let [, buffer] = pixbuf.save_to_bufferv('png', [], []);
+        return this._write(this._cache, buffer, 'image/png');
     }
-
-    destroy() {
-        // Clean up timers
-        if (this._redrawTimerId) {
-            GLib.source_remove(this._redrawTimerId);
-            this._redrawTimerId = null;
-        }
-        if (this._scrollTimeoutId) {
-            GLib.source_remove(this._scrollTimeoutId);
-            this._scrollTimeoutId = null;
-        }
-        if (this._typingAnimationId) {
-            GLib.source_remove(this._typingAnimationId);
-            this._typingAnimationId = null;
-        }
-        super.destroy();
-    }
-});
+}

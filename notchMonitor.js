@@ -9,7 +9,12 @@ import Gio from 'gi://Gio';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import { parseCutoutGeometry, parseDeviceTreeCutout, projectNotch } from './notch.js';
+import {
+    parseCornerRadius,
+    parseCutoutGeometry,
+    parseDeviceTreeCutout,
+    projectNotch,
+} from './notch.js';
 
 const DRM_PATH = '/sys/class/drm';
 const DEVICE_TREE_PATH = '/sys/firmware/devicetree/base';
@@ -24,14 +29,16 @@ function readBytes(path) {
     }
 }
 
-function readDeviceTreeCutout() {
+// A property of the built-in display in the device tree, or null
+function readDisplayProperty(name) {
     let alias = readBytes(`${DEVICE_TREE_PATH}/aliases/dcp`);
     let node = alias ? new TextDecoder().decode(alias).split('\0')[0] : '';
-    if (!node.startsWith('/'))
-        return null;
+    return node.startsWith('/') ? readBytes(`${DEVICE_TREE_PATH}${node}/${name}`) : null;
+}
+
+function readDeviceTreeCutout() {
     return parseDeviceTreeCutout(
-        readBytes(`${DEVICE_TREE_PATH}${node}/apple,panel-cutout`),
-        readBytes(`${DEVICE_TREE_PATH}${node}/apple,notch-height`));
+        readDisplayProperty('apple,panel-cutout'), readDisplayProperty('apple,notch-height'));
 }
 
 function readCutout(connector) {
@@ -57,7 +64,8 @@ function readCutout(connector) {
     return readDeviceTreeCutout();
 }
 
-// The notch on the primary monitor, relative to that monitor, or null.
+// The notch on the primary monitor, relative to that monitor, or null. With the
+// radius of the corners of the display.
 export function findNotch() {
     let monitor = Main.layoutManager.primaryMonitor;
     let logical = global.backend.get_monitor_manager().get_logical_monitors()
@@ -71,6 +79,13 @@ export function findNotch() {
     if (displays.length !== 1 || !displays[0].is_builtin())
         return null;
 
-    return projectNotch(
-        readCutout(displays[0].get_connector()), monitor.width, monitor.height);
+    let cutout = readCutout(displays[0].get_connector());
+    let notch = projectNotch(cutout, monitor.width, monitor.height);
+    if (!notch)
+        return null;
+    let radius = parseCornerRadius(readDisplayProperty('apple,panel-corner-radius'));
+    return {
+        ...notch,
+        cornerRadius: radius * monitor.width / cutout.panelWidth,
+    };
 }

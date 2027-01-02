@@ -8,6 +8,7 @@ import GObject from 'gi://GObject';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import Gio from 'gi://Gio';
+import Meta from 'gi://Meta';
 import GioUnix from 'gi://GioUnix';
 import Shell from 'gi://Shell';
 import Clutter from 'gi://Clutter';
@@ -15,11 +16,22 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 import AccountsService from 'gi://AccountsService';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
 
 import { _ } from './translations.js';
-import { ChatbotSettings, PrayaChatbotPanel } from './chatbot.js';
+import { ChatbotAPI, ChatHistoryFile, ChatbotSettings, ChatImages } from './chatbot.js';
+import { chatRecord, chatToResume } from './chatHistory.js';
+import { voicePrompt } from './chatbotEndpoint.js';
+import {
+    SEARCH_TOOL, calendarDay, changesCalendar, formatSearch, opensWindow, searchTerms, foundAny, formatLooseSearch, searchQueries
+} from './chatLocalTools.js';
+import { ChatSession } from './chatSession.js';
+import {
+    callTool, discardRecording, getSystemPrompt, listTools, startRecording, stopRecording,
+} from './chatTools.js';
+import { ChatWindow } from './chatWindow.js';
 import { connectClickHandler, enableTouchScroll, lockHorizontalScroll } from './touch-helper.js';
 import { DragReorder } from './dragReorder.js';
 import { moveFavourite, moveItem } from './favouriteOrder.js';
@@ -45,10 +57,11 @@ import {
     MARGIN_BOTTOM_BAR,
     CONTEXT_MENU_BLINK_MS,
     SEARCH_DEBOUNCE_MS,
-    CHATBOT_PANEL_WIDTH,
     FAVOURITES_FILE
 } from './constants.js';
 import { panelStateForProgress } from './overviewLayout.js';
+import { MenuNotch, notchGeometry } from './menuNotch.js';
+import { menuHeights } from './menuLayout.js';
 import { resolveSearchUrl } from './searchEngine.js';
 
 export const PrayaIndicator = GObject.registerClass(
@@ -71,6 +84,10 @@ class PrayaIndicator extends PanelMenu.Button {
         this._overviewPinned = false;
         this._overviewHideRequested = false;
         this._panel = null;
+        // Whether it grows out of the top bar, and what makes the one that is
+        // open do so
+        this._notchStyle = false;
+        this._notch = null;
         this._hoverZone = null;
         this._navigationStack = [];
         this._isAnimating = false;
@@ -119,10 +136,9 @@ class PrayaIndicator extends PanelMenu.Button {
 
         // Chatbot state
         this._chatbotSettings = new ChatbotSettings();
-        this._isChatbotMode = false;
-        this._chatbotPanel = null;
-        this._chatbotMessages = []; // Preserve messages across panel hide/show
-        this._isTransitioningChatbot = false; // Prevent panel hide during transition
+        // The conversation goes on while its window is closed
+        this._chatSession = null;
+        this._chatWindow = null;
         this._servicesConfig = this._loadServicesConfig(); // Load AI enabled state
         this._mainMenuHoverActivate = this._servicesConfig.mainMenuHoverActivate || false;
 
@@ -828,6 +844,7 @@ class PrayaIndicator extends PanelMenu.Button {
         let wasOpen = this._panelVisible;
         if (this._panel)
             this._panel.remove_all_transitions();
+        this._notch?.stop();
         this._isPanelTransitioning = false;
         if (wasOpen)
             this._hidePanel({ immediate: true });
@@ -843,6 +860,10 @@ class PrayaIndicator extends PanelMenu.Button {
 
         if (progress >= 1)
             this._overviewPinned = false;
+        if (this._notch) {
+            this._notch.setProgress(this._overviewPinned ? 1 : progress);
+            return;
+        }
         let { x, opacity } = panelStateForProgress(
             this._overviewPinned ? 1 : progress,
             this._currentMonitor.x + MARGIN_LEFT,
@@ -854,15 +875,13 @@ class PrayaIndicator extends PanelMenu.Button {
     focusOverviewPanel() {
         if (!this._followsOverview || this._overviewHideRequested)
             return;
-        if (this._isChatbotMode && this._chatbotPanel)
-            this._chatbotPanel.focusInput();
-        else if (this._searchEntry && !this._searchEntryHasFocus())
+        if (this._searchEntry && !this._searchEntryHasFocus())
             this._searchEntry.grab_key_focus();
     }
 
     // Width the panel takes from the monitor's left edge, with its margins.
     getOverviewPanelExtent() {
-        return this._panel ? this._panel.width + MARGIN_LEFT * 2 : 0;
+        return this._panel ? this._panel.width + this._marginsX : 0;
     }
 
     endOverviewPanel() {
@@ -887,6 +906,9 @@ class PrayaIndicator extends PanelMenu.Button {
         if (this._isPanelTransitioning) return;
         this._isPanelTransitioning = true;
 
+        // The menu takes the place of the chat, which goes on without its window
+        this._chatWindow?.close();
+
         // Clean up any existing hover zone first to prevent orphaned zones
         if (this._hoverZone) {
             try {
@@ -898,6 +920,7 @@ class PrayaIndicator extends PanelMenu.Button {
             this._hoverZone = null;
         }
 
+        this._removeNotch();
         if (this._panel) {
             try {
                 Main.layoutManager.removeChrome(this._panel);
@@ -926,6 +949,14 @@ class PrayaIndicator extends PanelMenu.Button {
 
         let effectiveWidth = this._getEffectivePanelWidth();
 
+        let notch = this._notchStyle ? notchGeometry(monitor) : null;
+        if (notch)
+            availableHeight = notch.height;
+        this._availableHeight = availableHeight;
+        this._notchGeometry = notch;
+        this._marginLeft = notch ? notch.x - monitor.x : MARGIN_LEFT;
+        this._marginsX = this._marginLeft + (notch ? notch.right : MARGIN_LEFT);
+
         // Create invisible hover zone that includes margins
         // Position relative to the current monitor's coordinates
         let hoverZoneY = isBottomBar ? monitor.y : monitor.y + panelHeight;
@@ -934,19 +965,21 @@ class PrayaIndicator extends PanelMenu.Button {
             track_hover: true,
             x: monitor.x,
             y: hoverZoneY,
-            width: effectiveWidth + MARGIN_LEFT * 2,
+            width: effectiveWidth + this._marginsX,
             height: availableHeight + MARGIN_TOP + bottomMargin,
         });
 
         // Create the main panel container - position depends on bar location
         // Position relative to the current monitor's coordinates
         let panelY = isBottomBar ? monitor.y + MARGIN_TOP : monitor.y + panelHeight + MARGIN_TOP;
+        if (notch)
+            panelY = notch.y;
         this._panel = new St.BoxLayout({
-            style_class: 'praya-panel',
+            style_class: notch ? 'praya-panel praya-panel-notch' : 'praya-panel',
             orientation: Clutter.Orientation.VERTICAL,
             reactive: true,
             track_hover: true,
-            x: monitor.x + MARGIN_LEFT,
+            x: monitor.x + this._marginLeft,
             y: panelY,
             width: effectiveWidth,
             height: availableHeight,
@@ -983,26 +1016,21 @@ class PrayaIndicator extends PanelMenu.Button {
         // Apply transparency to backgrounds only; labels and icons stay opaque.
         this._applyPanelBackgroundOpacity();
 
-        // Check if we should restore chatbot mode
-        if (this._isChatbotMode) {
-            // Restore chatbot mode
-            this._restoreChatbotMode();
-        } else {
-            // Show main menu
-            this._navigationStack = [];
-            this._showMainMenu(false);
-        }
+        this._navigationStack = [];
+        this._showMainMenu(false);
 
         // Start with opacity 0 and off-screen to the left for slide-in animation
         this._panel.opacity = 0;
-        this._panel.x = monitor.x + MARGIN_LEFT - effectiveWidth;
+        if (!notch) {
+            this._panel.x = monitor.x + MARGIN_LEFT - effectiveWidth;
 
-        // The slide starts left of the monitor's edge; clip whatever lies
-        // past that edge so it never bleeds onto a monitor placed to the left.
-        this._panel.connect('notify::x', () => this._clipPanelToMonitor());
-        this._panel.connect('notify::width', () => this._clipPanelToMonitor());
-        this._panel.connect('notify::height', () => this._clipPanelToMonitor());
-        this._clipPanelToMonitor();
+            // The slide starts left of the monitor's edge; clip whatever lies
+            // past that edge so it never bleeds onto a monitor placed to the left.
+            this._panel.connect('notify::x', () => this._clipPanelToMonitor());
+            this._panel.connect('notify::width', () => this._clipPanelToMonitor());
+            this._panel.connect('notify::height', () => this._clipPanelToMonitor());
+            this._clipPanelToMonitor();
+        }
 
         // The overview has a keyboard grab of its own.
         this._followsOverview = followOverview;
@@ -1014,11 +1042,20 @@ class PrayaIndicator extends PanelMenu.Button {
         this._stackBelowKeyboard(this._hoverZone);
         this._stackBelowKeyboard(this._panel);
         this._panelVisible = true;
+        if (notch) {
+            this._notch = new MenuNotch(this._panel, this, monitor, notch);
+            this._fitPanelHeight(false);
+        }
 
         // Fade in + slide to right animation
         if (followOverview) {
             // Moved by setOverviewPanelProgress() instead
             this._isPanelTransitioning = false;
+        } else if (this._notch) {
+            // Can be typed in, and closed again, while it opens
+            this._isPanelTransitioning = false;
+            this._notch.open();
+            this._searchEntry?.grab_key_focus();
         } else {
             this._panel.ease({
                 opacity: 255,
@@ -1030,9 +1067,7 @@ class PrayaIndicator extends PanelMenu.Button {
                     if (this._panelVisible)
                         this._takeKeyboard();
                     // Grab keyboard focus
-                    if (this._isChatbotMode && this._chatbotPanel) {
-                        this._chatbotPanel.focusInput();
-                    } else if (this._searchEntry) {
+                    if (this._searchEntry) {
                         this._searchEntry.grab_key_focus();
                     }
                 }
@@ -1132,14 +1167,15 @@ class PrayaIndicator extends PanelMenu.Button {
                 }
 
                 // Check if click is outside the panel (with margins)
-                // Use actual panel width to handle chatbot mode (400px) vs normal mode (325px)
                 // Account for monitor offset for multi-monitor setups
                 let monitor = this._currentMonitor;
                 let currentPanelWidth = this._panel ? this._panel.width : PANEL_WIDTH;
-                let panelLeft = monitor.x + MARGIN_LEFT;
+                let panelLeft = monitor.x + this._marginLeft;
                 let panelRight = panelLeft + currentPanelWidth;
                 let isBottomBar = this._servicesConfig.panelPosition === 'bottom';
                 let panelTop = isBottomBar ? monitor.y + MARGIN_TOP : monitor.y + Main.panel.height + MARGIN_TOP;
+                if (this._notch)
+                    panelTop = this._panel.get_transformed_position()[1];
                 let panelBottom = panelTop + this._panel.height;
 
                 if (x < panelLeft || x > panelRight || y < panelTop || y > panelBottom) {
@@ -1167,6 +1203,94 @@ class PrayaIndicator extends PanelMenu.Button {
 
         // Create the menu button hover area
         this._setupMenuButtonHoverArea();
+    }
+
+    _removeNotch() {
+        this._notch?.destroy();
+        this._notch = null;
+        this._fitProgress?.remove_transition('value');
+        this._fitProgress = null;
+    }
+
+    /** @param {boolean} enabled - whether the menu grows out of the top bar */
+    setNotchStyle(enabled) {
+        if (this._notchStyle === enabled)
+            return;
+        this._notchStyle = enabled;
+        // Built anew the next time it opens
+        if (this._panelVisible)
+            this._hidePanel({ immediate: true });
+        this._chatWindow?.close({ immediate: true });
+    }
+
+    // In the notch style the panel is only as tall as what is in it. Call when
+    // that has changed.
+    _fitPanelHeight(animate = true, searching = this._isSearchActive) {
+        if (!this._notch || !this._panel)
+            return;
+
+        let { powerOptionsBox } = this._bottomSectionItems;
+        // `height` has the margins in it until it is first laid out
+        let from = {
+            total: Math.round(this._panel.height),
+            options: Math.round(powerOptionsBox.natural_height),
+        };
+        let to = {
+            total: this._availableHeight,
+            options: powerOptionsBox._expanded ? powerOptionsBox._targetHeight : 0,
+        };
+        // Header and bottom without the power options
+        let rest = null;
+        {
+            let content = this._slidingContainer.get_last_child();
+            let scrollView = content instanceof St.ScrollView
+                ? content : content?.get_first_child();
+            let width = this._getEffectivePanelWidth();
+            let natural = actor => actor.get_preferred_height(width)[1];
+            let bottom = Math.ceil(natural(this._bottomSection) - from.options);
+            rest = HEADER_HEIGHT + bottom;
+            let heights = menuHeights({
+                max: this._availableHeight,
+                header: HEADER_HEIGHT,
+                content: scrollView?.child ? natural(scrollView.child) : 0,
+                bottom: bottom + to.options,
+                // Results come and go with each key: only grow meanwhile
+                atLeast: searching ? this._panelTargetHeight : 0,
+            });
+            to.total = heights.total;
+            content?.set_size(width, heights.content);
+        }
+        this._panelTargetHeight = to.total;
+
+        // All of it in one animation and in whole pixels: the parts shake when
+        // each has its own
+        this._fitStep = progress => {
+            let at = key => Math.round(from[key] + (to[key] - from[key]) * progress);
+            let total = at('total');
+            let options = at('options');
+            this._panel.height = total;
+            powerOptionsBox.height = options;
+            if (rest !== null)
+                this._slidingContainer.height = Math.max(0, total - rest - options);
+        };
+        if (!this._fitProgress) {
+            this._fitProgress = new St.Adjustment({ actor: this._panel, lower: 0, upper: 1 });
+            this._fitProgress.connect('notify::value', ({ value }) => this._fitStep(value));
+        }
+        this._fitProgress.remove_transition('value');
+        this._fitProgress.value = 0;
+        this._fitProgress.ease(1, {
+            duration: animate ? ANIMATION_DURATION : 0,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+
+        // Where the pointer keeps it open
+        if (this._hoverZone) {
+            let { y, up } = this._notchGeometry;
+            this._hoverZone.height = to.total + MARGIN_BOTTOM;
+            this._hoverZone.y = up
+                ? y + this._availableHeight - to.total - MARGIN_BOTTOM : y;
+        }
     }
 
     // Clip the panel at the left edge of its monitor (in panel-local
@@ -1279,9 +1403,8 @@ class PrayaIndicator extends PanelMenu.Button {
             return;
         }
 
-        // Don't schedule hide if context menu is open or transitioning chatbot
-        if (this._contextMenu || this._isTransitioningChatbot ||
-            this._favouritesDrag?.isDragging) {
+        // Don't schedule hide if context menu is open
+        if (this._contextMenu || this._favouritesDrag?.isDragging) {
             return;
         }
 
@@ -1297,8 +1420,7 @@ class PrayaIndicator extends PanelMenu.Button {
         this._hoverTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
             this._hoverTimeoutId = null;
             // Double-check context menu isn't open and not transitioning when timeout fires
-            if (!this._contextMenu && !this._isTransitioningChatbot &&
-                !this._favouritesDrag?.isDragging) {
+            if (!this._contextMenu && !this._favouritesDrag?.isDragging) {
                 this._hidePanel();
             }
             return GLib.SOURCE_REMOVE;
@@ -1331,13 +1453,6 @@ class PrayaIndicator extends PanelMenu.Button {
 
         // Close context menu first
         this._closeContextMenu();
-
-        // Preserve chatbot messages before destroying panel (keep _isChatbotMode flag)
-        if (this._chatbotPanel) {
-            this._chatbotMessages = this._chatbotPanel.getMessages();
-            this._chatbotPanel.destroy();
-            this._chatbotPanel = null;
-        }
 
         if (this._hoverTimeoutId) {
             GLib.source_remove(this._hoverTimeoutId);
@@ -1435,6 +1550,7 @@ class PrayaIndicator extends PanelMenu.Button {
                 this._hoverZone.destroy();
                 this._hoverZone = null;
             }
+            this._removeNotch();
             if (this._panel) {
                 try {
                     Main.layoutManager.removeChrome(this._panel);
@@ -1454,6 +1570,11 @@ class PrayaIndicator extends PanelMenu.Button {
             return;
         }
 
+        if (this._notch) {
+            this._notch.close(onHidden);
+            return;
+        }
+
         // Fade out + slide to left animation
         this._panel.ease({
             opacity: 0,
@@ -1469,6 +1590,8 @@ class PrayaIndicator extends PanelMenu.Button {
             style_class: 'praya-scroll',
             hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            // It comes and goes with the height, and would move the rows
+            overlay_scrollbars: this._notchStyle,
             x_expand: true,
             y_expand: true,
         });
@@ -1835,6 +1958,7 @@ class PrayaIndicator extends PanelMenu.Button {
         newContent.set_position(direction === 'forward' ? panelWidth : -panelWidth, 0);
         newContent.set_size(panelWidth, containerHeight);
         this._slidingContainer.add_child(newContent);
+        this._fitPanelHeight();
 
         // Animate current content out
         if (currentContent) {
@@ -1878,6 +2002,8 @@ class PrayaIndicator extends PanelMenu.Button {
             style_class: 'praya-scroll',
             hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            // It comes and goes with the height, and would move the rows
+            overlay_scrollbars: this._notchStyle,
             x_expand: true,
             y_expand: true,
         });
@@ -2056,6 +2182,7 @@ class PrayaIndicator extends PanelMenu.Button {
             contentContainer.set_position(0, 0);
             contentContainer.set_size(this._getEffectivePanelWidth(), containerHeight);
             this._slidingContainer.add_child(contentContainer);
+            this._fitPanelHeight();
         }
     }
 
@@ -2556,6 +2683,8 @@ class PrayaIndicator extends PanelMenu.Button {
             style_class: 'praya-scroll',
             hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            // It comes and goes with the height, and would move the rows
+            overlay_scrollbars: this._notchStyle,
             x_expand: true,
             y_expand: true,
         });
@@ -2636,6 +2765,7 @@ class PrayaIndicator extends PanelMenu.Button {
         this._slidingContainer.destroy_all_children();
         scrollView.set_position(0, 0);
         this._slidingContainer.add_child(scrollView);
+        this._fitPanelHeight();
 
         // Register the application results now so keyboard navigation works
         // while the providers are still answering.
@@ -2666,6 +2796,9 @@ class PrayaIndicator extends PanelMenu.Button {
         // The debounce may have been released because a newer search started.
         if (seq !== this._searchSeq || cancellable.is_cancelled())
             return;
+
+        // Typing has stopped: no blank space while the providers answer
+        this._fitPanelHeight(true, false);
 
         // Query GNOME Shell's search providers. Results are streamed: each
         // provider's section is rendered as soon as it answers, so one slow
@@ -2716,6 +2849,7 @@ class PrayaIndicator extends PanelMenu.Button {
 
             // Make the freshly added rows available to keyboard navigation.
             this._registerMenuItems(navItems, scrollView);
+            this._fitPanelHeight();
         };
 
         try {
@@ -2772,6 +2906,9 @@ class PrayaIndicator extends PanelMenu.Button {
 
         // Register menu items for keyboard navigation
         this._registerMenuItems(navItems, scrollView);
+
+        // All results are in
+        this._fitPanelHeight(true, false);
     }
 
     // A result row that hands the query to the user's browser / search engine.
@@ -3431,13 +3568,15 @@ class PrayaIndicator extends PanelMenu.Button {
             let arrow = powerItem.get_last_child();
             if (powerOptionsBox._expanded) {
                 // Collapse with animation
-                powerOptionsBox.ease({
-                    height: 0,
-                    duration: ANIMATION_DURATION,
-                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                });
+                if (!this._notch) {
+                    powerOptionsBox.ease({
+                        height: 0,
+                        duration: ANIMATION_DURATION,
+                        mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                    });
+                }
                 // Expand sliding container
-                if (this._slidingContainer) {
+                if (this._slidingContainer && !this._notch) {
                     this._slidingContainer.ease({
                         height: this._slidingContainer.height + this._powerOptionsHeight,
                         duration: ANIMATION_DURATION,
@@ -3448,13 +3587,15 @@ class PrayaIndicator extends PanelMenu.Button {
                 powerOptionsBox._expanded = false;
             } else {
                 // Expand with animation
-                powerOptionsBox.ease({
-                    height: powerOptionsBox._targetHeight,
-                    duration: ANIMATION_DURATION,
-                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                });
+                if (!this._notch) {
+                    powerOptionsBox.ease({
+                        height: powerOptionsBox._targetHeight,
+                        duration: ANIMATION_DURATION,
+                        mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                    });
+                }
                 // Shrink sliding container to make room
-                if (this._slidingContainer) {
+                if (this._slidingContainer && !this._notch) {
                     this._slidingContainer.ease({
                         height: this._slidingContainer.height - this._powerOptionsHeight,
                         duration: ANIMATION_DURATION,
@@ -3464,6 +3605,7 @@ class PrayaIndicator extends PanelMenu.Button {
                 arrow.icon_name = 'go-down-symbolic';
                 powerOptionsBox._expanded = true;
             }
+            this._fitPanelHeight();
 
             // Suspend/Restart/Power Off are only reachable by keyboard while
             // the submenu is open.
@@ -3740,184 +3882,368 @@ class PrayaIndicator extends PanelMenu.Button {
         this._animateSlide(scrollView, 'forward');
     }
 
+    // ------------------------------------------------------------------
+    // The AI chat: chatWindow.js. The menu turns into it.
+    // ------------------------------------------------------------------
     _enterChatbotMode(initialMessage) {
-        if (this._isChatbotMode) return;
-
-        this._isChatbotMode = true;
-
-        // Hide header search and bottom section
-        if (this._header) {
-            this._header.hide();
+        let from = null;
+        if (this._notch && this._panel && !this._followsOverview) {
+            let [x] = this._panel.get_transformed_position();
+            from = { x, width: this._panel.width, height: this._panel.height };
         }
-        if (this._bottomSection) {
-            this._bottomSection.hide();
-        }
+        this._openChat({ from, message: initialMessage });
+    }
 
-        // Clear the sliding container
-        if (this._slidingContainer) {
-            this._slidingContainer.destroy_all_children();
-        }
-
-        // Get available height for chatbot panel
-        // Use stored monitor from when panel was opened
-        let monitor = this._currentMonitor || Main.layoutManager.primaryMonitor;
-        let panelHeight = Main.panel.height;
-        let isBottomBar = this._servicesConfig.panelPosition === 'bottom';
-        let bottomMargin = isBottomBar ? MARGIN_BOTTOM_BAR : MARGIN_BOTTOM;
-        let availableHeight = monitor.height - panelHeight - MARGIN_TOP - bottomMargin;
-
-        // Create chatbot panel with calculated height
-        this._chatbotPanel = new PrayaChatbotPanel(this._chatbotSettings, () => {
-            this._exitChatbotMode();
-        }, availableHeight);
-
-        // Hide sliding container
-        this._slidingContainer.hide();
-
-        // Animate panel width from 325px to 400px with slow slide animation
-        let chatbotAnimationDuration = 400;
-        this._panel.ease({
-            width: CHATBOT_PANEL_WIDTH,
-            duration: chatbotAnimationDuration,
-            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-        });
-
-        // Update hover zone width
-        if (this._hoverZone) {
-            this._hoverZone.ease({
-                width: CHATBOT_PANEL_WIDTH + MARGIN_LEFT * 2,
-                duration: chatbotAnimationDuration,
-                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-            });
-        }
-
-        // Add chatbot panel directly to main panel (after header, which is hidden)
-        this._chatbotPanel.set_width(CHATBOT_PANEL_WIDTH);
-        this._panel.add_child(this._chatbotPanel);
-
-        // Send initial message if provided
-        if (initialMessage) {
-            this._chatbotPanel.sendInitialMessage(initialMessage);
-        } else {
-            // Focus input
-            GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-                if (this._chatbotPanel) {
-                    this._chatbotPanel.focusInput();
+    // @resume: go on with the chat that was used last when none is given, as
+    // after logging in. Not for a new chat that the user asked for.
+    _getChatSession(saved = null, resume = false) {
+        if (!this._chatSession) {
+            if (!saved && resume) {
+                try {
+                    saved = chatToResume(this._getChatHistory().chats);
+                } catch (e) {
+                    logError(e, 'Praya: could not read the past chats');
                 }
-                return GLib.SOURCE_REMOVE;
-            });
-        }
-    }
-
-    _restoreChatbotMode() {
-        // Hide header and bottom section
-        if (this._header) {
-            this._header.hide();
-        }
-        if (this._bottomSection) {
-            this._bottomSection.hide();
-        }
-
-        // Hide sliding container
-        if (this._slidingContainer) {
-            this._slidingContainer.hide();
-        }
-
-        // Get available height for chatbot panel
-        // Use stored monitor from when panel was opened
-        let monitor = this._currentMonitor || Main.layoutManager.primaryMonitor;
-        let panelHeight = Main.panel.height;
-        let isBottomBar = this._servicesConfig.panelPosition === 'bottom';
-        let bottomMargin = isBottomBar ? MARGIN_BOTTOM_BAR : MARGIN_BOTTOM;
-        let availableHeight = monitor.height - panelHeight - MARGIN_TOP - bottomMargin;
-
-        // Create chatbot panel with calculated height
-        this._chatbotPanel = new PrayaChatbotPanel(this._chatbotSettings, () => {
-            this._exitChatbotMode();
-        }, availableHeight);
-
-        // Set panel width immediately (no animation on restore)
-        this._panel.width = CHATBOT_PANEL_WIDTH;
-        if (this._hoverZone) {
-            this._hoverZone.width = CHATBOT_PANEL_WIDTH + MARGIN_LEFT * 2;
-        }
-
-        // Add chatbot panel directly to main panel
-        this._chatbotPanel.set_width(CHATBOT_PANEL_WIDTH);
-        this._panel.add_child(this._chatbotPanel);
-
-        // Restore previous messages
-        if (this._chatbotMessages && this._chatbotMessages.length > 0) {
-            this._chatbotPanel.restoreMessages(this._chatbotMessages);
-        }
-    }
-
-    _exitChatbotMode() {
-        if (!this._isChatbotMode) return;
-
-        // Set flag to prevent panel from hiding during transition
-        this._isTransitioningChatbot = true;
-
-        this._isChatbotMode = false;
-        this._chatbotMessages = []; // Clear saved messages
-
-        // Destroy chatbot panel
-        if (this._chatbotPanel) {
-            this._chatbotPanel.destroy();
-            this._chatbotPanel = null;
-        }
-
-        // Show header and bottom section
-        if (this._header) {
-            this._header.show();
-        }
-        if (this._bottomSection) {
-            this._bottomSection.show();
-        }
-
-        // Get available height
-        // Use stored monitor from when panel was opened
-        let monitor = this._currentMonitor || Main.layoutManager.primaryMonitor;
-        let panelHeight = Main.panel.height;
-        let isBottomBar = this._servicesConfig.panelPosition === 'bottom';
-        let bottomMargin = isBottomBar ? MARGIN_BOTTOM_BAR : MARGIN_BOTTOM;
-        let availableHeight = monitor.height - panelHeight - MARGIN_TOP - bottomMargin;
-
-        let effectiveWidth = this._getEffectivePanelWidth();
-
-        // Animate panel width back to menu width
-        this._panel.ease({
-            width: effectiveWidth,
-            duration: ANIMATION_DURATION,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-        });
-
-        // Update hover zone width
-        if (this._hoverZone) {
-            this._hoverZone.ease({
-                width: effectiveWidth + MARGIN_LEFT * 2,
-                duration: ANIMATION_DURATION,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            });
-        }
-
-        // Show and reset sliding container
-        this._slidingContainer.show();
-        this._slidingContainer.set_size(effectiveWidth, availableHeight - HEADER_HEIGHT - this._bottomSectionBaseHeight);
-
-        // Show main menu (this will recreate the search entry)
-        this._navigationStack = [];
-        this._isSearchActive = false;
-        this._showMainMenu(false);
-
-        // Focus search entry and clear transition flag after transition
-        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-            this._isTransitioningChatbot = false;
-            if (this._searchEntry) {
-                this._searchEntry.grab_key_focus();
             }
-            return GLib.SOURCE_REMOVE;
-        });
+            let api = new ChatbotAPI(this._chatbotSettings);
+            this._chatId = saved?.id ?? GLib.uuid_string_random();
+            this._chatOpenedWindow = false;
+            this._chatCalendarDay = null;
+            this._chatToolEnded = 0;
+            global.display.connectObject('window-created',
+                (_display, window) => this._onChatWindowCreated(window), this._chatWindowsKey ??= {});
+            this._chatSession = new ChatSession({
+                ask: (request, signal) => api.ask(request, signal),
+                listTools: () => this._listChatTools(),
+                callTool: (id, name, args, signal) => this._callChatTool(api, id, name, args, signal),
+                getSystem: () => getSystemPrompt(this._chatbotSettings.toolSourcesOff),
+                onWaiting: () => this._onChatWaiting(),
+                onIdle: () => this._onChatIdle(),
+                isAutonomous: () => this._chatbotSettings.autonomous,
+                // A copy: the list of past ones stays as it is in the file
+                saved: saved && JSON.parse(JSON.stringify(
+                    { items: saved.items, history: saved.history })),
+            });
+        }
+        return this._chatSession;
+    }
+
+    // What the voice input needs: praya-service records, the provider makes
+    // text of it
+    _getChatVoice() {
+        let settings = this._chatbotSettings;
+        return {
+            get available() {
+                return settings.voiceInput && !!settings.voiceKey;
+            },
+            start: onLevel => startRecording(onLevel),
+            stop: keep => stopRecording(keep),
+            discard: path => discardRecording(path),
+            transcribe: async path => {
+                try {
+                    settings.reload();
+                    return await new ChatbotAPI(settings).transcribe(
+                        path, voicePrompt(this._chatSession?.items));
+                } finally {
+                    discardRecording(path);
+                }
+            },
+        };
+    }
+
+    // The tools of praya-service, and the search of the menu, which only the
+    // shell has
+    async _listChatTools() {
+        let sources = this._chatbotSettings.toolSources;
+        let found = await listTools(sources);
+        if (sources.includes('gnome')) {
+            found.tools = [SEARCH_TOOL,
+                ...found.tools.filter(tool => tool.name !== SEARCH_TOOL.name)];
+        }
+        return found;
+    }
+
+    async _callChatTool(api, id, name, args, signal) {
+        if (name === SEARCH_TOOL.name)
+            return this._searchForChat(args, signal);
+        // The provider's own search where it has one: it finds more than reading
+        // the result pages of search engines, which praya-service does otherwise
+        if (name === 'web_search' && api.searches && typeof args?.query === 'string') {
+            let found = await api.search(args.query, signal);
+            if (found.content)
+                return { content: found.content, isError: false };
+            if (signal.stopped)
+                return { content: found.error ?? '', isError: true };
+        }
+        this._chatToolsRunning = (this._chatToolsRunning ?? 0) + 1;
+        try {
+            let result = await callTool(id, name, args, signal);
+            if (opensWindow(name) && !result.isError)
+                this._chatOpenedWindow = true;
+            // The calendar app shows what was done, once the AI has answered
+            if (changesCalendar(name) && !result.isError)
+                this._chatCalendarDay = calendarDay(args) || this._chatCalendarDay || '';
+            return result;
+        } finally {
+            this._chatToolsRunning--;
+            this._chatToolEnded = GLib.get_monotonic_time();
+        }
+    }
+
+    // What the search of the menu finds: files, settings...
+    async _searchForChat(args, signal) {
+        let terms = searchTerms(args?.query);
+        if (terms.length === 0)
+            return { content: 'Something to search for is needed.', isError: true };
+        let cancellable = new Gio.Cancellable();
+        let forget = signal.onStop(() => cancellable.cancel());
+        let sections = [];
+        try {
+            let providers = this._getSearchProviders();
+            let search = async words => {
+                let found = [];
+                await providers.query(words, cancellable, section => found.push(section));
+                return found;
+            };
+            // As asked first; a name said differently than it is written is
+            // found by its words, then by each of them alone
+            let [asked, ...looser] = searchQueries(args?.query);
+            sections = await search(asked);
+            if (!providers.available)
+                return { content: 'The search of the desktop is not available.', isError: true };
+            if (foundAny(sections) || looser.length === 0)
+                return { content: formatSearch(sections), isError: false };
+            // All at once: a slow provider is waited for only once
+            let tries = (await Promise.all(looser.map(async words =>
+                ({ terms: words, sections: await search(words) }))))
+                .filter(({ sections: found }) => foundAny(found));
+            // All the words together is the best there is: no need for less
+            let best = tries.find(({ terms: words }) => words.length > 1);
+            return { content: formatLooseSearch(asked, best ? [best] : tries), isError: false };
+        } catch (e) {
+            return { content: e.message, isError: true };
+        } finally {
+            forget();
+        }
+    }
+
+    // A window that a tool opened would be behind the chat: the chat makes
+    // room for it once the AI has answered. A command in the terminal may
+    // open one too, and an app may take a moment to show up.
+    _onChatWindowCreated(window) {
+        if (window.get_window_type() !== Meta.WindowType.NORMAL || !this._chatWindow?.isOpen)
+            return;
+        if (this._chatSession?.busy) {
+            if (this._chatToolsRunning > 0 || this._chatToolEnded)
+                this._chatOpenedWindow = true;
+        } else if (GLib.get_monotonic_time() - (this._chatToolEnded ?? -Infinity) < 5 * 1000 * 1000) {
+            this._chatWindow.close();
+        }
+    }
+
+    _onChatIdle() {
+        this._saveChat();
+        if (this._chatCalendarDay !== null && this._chatCalendarDay !== undefined) {
+            this._showCalendarApp(this._chatCalendarDay);
+            this._chatOpenedWindow = true;
+        }
+        this._chatCalendarDay = null;
+        if (this._chatOpenedWindow)
+            this._chatWindow?.close();
+        this._chatOpenedWindow = false;
+    }
+
+    // @day: as 2027-01-31, to show that day; '' for where the app is
+    _showCalendarApp(day) {
+        try {
+            let context = global.create_app_launch_context(0, -1);
+            if (day && GLib.find_program_in_path('gnome-calendar')) {
+                Gio.AppInfo.create_from_commandline(`gnome-calendar --date ${day}`, null,
+                    Gio.AppInfoCreateFlags.NONE).launch([], context);
+            } else {
+                Shell.AppSystem.get_default().lookup_app('org.gnome.Calendar.desktop')?.activate();
+            }
+        } catch (e) {
+            log(`Praya: the calendar app could not be shown: ${e.message}`);
+        }
+    }
+
+    _getChatHistory() {
+        this._chatHistory ??= new ChatHistoryFile();
+        return this._chatHistory;
+    }
+
+    // Keep the conversation among the past ones
+    _saveChat() {
+        let session = this._chatSession;
+        if (!session)
+            return;
+        try {
+            let record = chatRecord(this._chatId, session.items, session.history,
+                Math.floor(Date.now() / 1000));
+            if (record)
+                this._getChatHistory().save(record);
+        } catch (e) {
+            logError(e, 'Praya: could not keep the chat');
+        }
+    }
+
+    // It ends. While busy it was not kept yet as it is now.
+    _dropChatSession() {
+        if (this._chatSession?.busy)
+            this._saveChat();
+        this._chatSession?.destroy();
+        this._chatSession = null;
+        this._chatSource?.destroy();
+        if (this._chatWindowsKey)
+            global.display.disconnectObject(this._chatWindowsKey);
+    }
+
+    // Another conversation in the window: a new one, or a past one
+    _switchChat(saved = null) {
+        this._dropChatSession();
+        this._chatWindow?.setSession(this._getChatSession(saved));
+    }
+
+    // Returns whether the list is still on screen
+    _removePastChat(id) {
+        let open = id === this._chatId;
+        // The one that is open would be kept again
+        if (open) {
+            this._chatSession?.destroy();
+            this._chatSession = null;
+            this._chatSource?.destroy();
+        }
+        this._getChatHistory().remove(id);
+        if (open)
+            this._chatWindow?.setSession(this._getChatSession());
+        return !open;
+    }
+
+    _openChat({ from = null, message = '' } = {}) {
+        if (this._chatWindow?.isOpen)
+            return;
+
+        // It has a keyboard grab of its own, as the overview has
+        if (Main.overview.visible) {
+            if (!this._chatOverviewId) {
+                this._chatOverviewId = Main.overview.connect('hidden', () => {
+                    Main.overview.disconnect(this._chatOverviewId);
+                    this._chatOverviewId = 0;
+                    this._openChat({ message });
+                });
+            }
+            if (this._followsOverview)
+                this._hidePanel();
+            else
+                Main.overview.hide();
+            return;
+        }
+
+        if (this._panelVisible) {
+            this._panel?.remove_all_transitions();
+            this._notch?.stop();
+            this._isPanelTransitioning = false;
+            this._hidePanel({ immediate: true });
+        }
+        // Still closing
+        this._chatWindow?.close({ immediate: true });
+        this._chatWindow = null;
+
+        this._chatbotSettings.reload();
+        let session = this._getChatSession(null, true);
+        if (message && session.busy)
+            session.draft = message;
+        try {
+            this._chatWindow = new ChatWindow({
+                button: this,
+                session,
+                settings: this._chatbotSettings,
+                notchStyle: !!this._notchStyle,
+                from,
+                isKeyboard: actor => this._isOnScreenKeyboardActor(actor),
+                onEnd: () => this._endChat(),
+                onNew: () => this._switchChat(),
+                history: {
+                    list: () => this._getChatHistory().chats,
+                    open: id => this._switchChat(this._getChatHistory().get(id)),
+                    remove: id => this._removePastChat(id),
+                },
+                voice: this._getChatVoice(),
+                images: new ChatImages(),
+            });
+        } catch (e) {
+            logError(e, 'Praya: could not open the AI chat');
+            return;
+        }
+        this._chatSource?.destroy();
+        if (message && !session.busy)
+            session.send(message).catch(logError);
+    }
+
+    /** Open or close the chat, also when there is none yet. */
+    /**
+     * The key of the chat went down. That opens the chat at once; holding it
+     * on starts the voice input. On an open chat a tap closes it, which is
+     * known when the key is let go.
+     */
+    chatKeyPressed() {
+        if (!this._chatWindow?.isOpen) {
+            this._chatbotSettings.reload();
+            if (!this._isAIEnabled() || !this._chatbotSettings.isConfigured())
+                return;
+            this._openChat();
+            this._chatWindow?.keyPressed(false);
+        } else {
+            this._chatWindow.keyPressed(true);
+        }
+    }
+
+    toggleChat() {
+        if (this._chatWindow?.isOpen) {
+            // The key was let go after holding it to talk
+            if (this._chatWindow.wasKeyHeld())
+                return;
+            this._chatWindow.close();
+            return;
+        }
+        this._chatbotSettings.reload();
+        if (this._isAIEnabled() && this._chatbotSettings.isConfigured())
+            this._openChat();
+    }
+
+    /** Close the chat. The conversation goes on. */
+    closeChat() {
+        this._chatWindow?.close();
+    }
+
+    _endChat() {
+        this._dropChatSession();
+        this._chatWindow?.close();
+    }
+
+    // The AI wants to use a tool. Not said which: others may see the screen.
+    _onChatWaiting() {
+        if (this._chatWindow?.isOpen)
+            return;
+        let title = _('Artificial Intelligence');
+        let body = _('Waiting for your answer');
+        try {
+            if (!this._chatSource) {
+                this._chatSource = new MessageTray.Source({
+                    title, iconName: 'dialog-question-symbolic',
+                });
+                this._chatSource.connect('destroy', () => (this._chatSource = null));
+                Main.messageTray.add(this._chatSource);
+            }
+            let notification = new MessageTray.Notification({
+                source: this._chatSource, title, body,
+            });
+            notification.connect('activated', () => this._openChat());
+            this._chatSource.addNotification(notification);
+        } catch (e) {
+            Main.notify(title, body);
+        }
     }
 
     _loadServicesConfig() {
@@ -3973,6 +4299,11 @@ class PrayaIndicator extends PanelMenu.Button {
     // Apply alpha to panel backgrounds only, never to text or icons.
     _applyPanelBackgroundOpacity() {
         if (!this._panel) return;
+        // The notch has the background of the top bar
+        if (this._panel.has_style_class_name('praya-panel-notch')) {
+            this._notch?.redraw();
+            return;
+        }
         let alpha = this._getPanelAlpha();
         let targets = [
             [this._panel, '45, 45, 45'],
@@ -4025,6 +4356,14 @@ class PrayaIndicator extends PanelMenu.Button {
             this._appSystem.disconnect(this._installedChangedId);
             this._installedChangedId = null;
         }
+        if (this._chatOverviewId)
+            Main.overview.disconnect(this._chatOverviewId);
+        this._chatOverviewId = 0;
+        this._chatSession?.destroy();
+        this._chatSession = null;
+        this._chatSource?.destroy();
+        this._chatWindow?.close({ immediate: true });
+        this._chatWindow = null;
         // Force cleanup regardless of transition state
         this._isPanelTransitioning = false;
         this._hidePanel();

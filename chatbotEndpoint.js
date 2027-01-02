@@ -16,7 +16,27 @@ export const PROTOCOL_OPENAI = 'openai';
 export const PROTOCOL_ANTHROPIC = 'anthropic';
 
 export const ANTHROPIC_VERSION = '2023-06-01';
-export const ANTHROPIC_MAX_TOKENS = 1024;
+// The current models always think first, which counts too
+export const ANTHROPIC_MAX_TOKENS = 16000;
+// The arguments of a tool, such as a script, have to fit too
+export const ANTHROPIC_MAX_TOKENS_TOOLS = 16000;
+
+// Models that the provider no longer has, and what took their place. A
+// choice kept in chatbot.json would fail forever otherwise.
+export const RETIRED_MODELS = {
+    'claude-sonnet-4-20250514': 'claude-sonnet-5-6',
+    'claude-opus-4-20250514': 'claude-opus-5-6',
+    'claude-3-5-haiku-20241022': 'claude-haiku-5-5',
+};
+
+/**
+ * @param {string} model - a model as it was chosen once
+ * @returns {string} that model, or the one that took its place
+ */
+export function currentModel(model) {
+    model = String(model || '');
+    return Object.hasOwn(RETIRED_MODELS, model) ? RETIRED_MODELS[model] : model;
+}
 
 // Built-in providers have a fixed endpoint and model list. Custom providers
 // talk to a user-supplied base URL and model, stored per provider under
@@ -25,7 +45,7 @@ export const PROVIDERS = {
     anthropic: {
         name: 'Anthropic',
         protocol: 'anthropic',
-        models: ['claude-sonnet-4-20250514', 'claude-opus-4-20250514', 'claude-3-5-haiku-20241022'],
+        models: ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'],
         endpoint: 'https://api.anthropic.com/v1/messages'
     },
     openai: {
@@ -141,7 +161,7 @@ export function resolveApiKey(settings, provider) {
 export function resolveModel(settings, provider) {
     if (isCustomProvider(provider))
         return customEndpointConfig(settings, provider).model;
-    return String(settings?.model || '');
+    return currentModel(settings?.model);
 }
 
 /**
@@ -179,6 +199,95 @@ export function isConfigured(settings, provider) {
     return resolveApiKey(settings, provider).length > 0;
 }
 
+// OpenAI wants `properties` in the schema of each object
+function toolSchema(tool) {
+    return {properties: {}, ...tool.inputSchema, type: 'object'};
+}
+
+// Consecutive results of tools have to be in one message
+function anthropicMessages(messages, model) {
+    let history = [];
+    for (let m of messages) {
+        if (m.role === 'tool') {
+            let result = {
+                type: 'tool_result',
+                tool_use_id: m.id,
+                content: m.content,
+                ...m.isError ? {is_error: true} : {},
+            };
+            let last = history.at(-1);
+            if (last?.role === 'user' && Array.isArray(last.content))
+                last.content.push(result);
+            else
+                history.push({role: 'user', content: [result]});
+        } else if (m.toolCalls) {
+            // As it was sent, as that may have signed blocks in it. Another
+            // model does not accept those.
+            let blocks = m.native?.protocol === PROTOCOL_ANTHROPIC && m.native.model === model
+                ? m.native.content
+                : [
+                    ...m.content ? [{type: 'text', text: m.content}] : [],
+                    ...m.toolCalls.map(c => ({
+                        type: 'tool_use', id: c.id, name: c.name, input: c.arguments ?? {},
+                    })),
+                ];
+            history.push({role: 'assistant', content: blocks});
+        } else {
+            let images = m.role === 'user' ? sentImages(m) : [];
+            history.push({
+                role: m.role === 'user' ? 'user' : 'assistant',
+                content: images.length === 0 ? m.content : [
+                    ...images.map(image => ({
+                        type: 'image',
+                        source: {type: 'base64', media_type: image.type, data: image.data},
+                    })),
+                    // An empty text is refused
+                    ...m.content ? [{type: 'text', text: m.content}] : [],
+                ],
+            });
+        }
+    }
+    return history;
+}
+
+// The images of a message that were read: {type, data}, data in base64
+function sentImages(message) {
+    return (message.images ?? []).filter(image =>
+        image && typeof image.type === 'string' && typeof image.data === 'string');
+}
+
+function openaiMessages(messages, model) {
+    return messages.map(m => {
+        if (m.role === 'tool')
+            return {role: 'tool', tool_call_id: m.id, content: m.content};
+        if (m.toolCalls) {
+            let same = m.native?.protocol === PROTOCOL_OPENAI && m.native.model === model;
+            return {
+                role: 'assistant',
+                content: m.content || null,
+                // DeepSeek wants its thoughts back
+                ...same && m.native.reasoning ? {reasoning_content: m.native.reasoning} : {},
+                tool_calls: m.toolCalls.map(c => ({
+                    id: c.id,
+                    type: 'function',
+                    function: {name: c.name, arguments: JSON.stringify(c.arguments ?? {})},
+                })),
+            };
+        }
+        let images = m.role === 'user' ? sentImages(m) : [];
+        return {
+            role: m.role === 'user' ? 'user' : 'assistant',
+            content: images.length === 0 ? m.content : [
+                ...m.content ? [{type: 'text', text: m.content}] : [],
+                ...images.map(image => ({
+                    type: 'image_url',
+                    image_url: {url: `data:${image.type};base64,${image.data}`},
+                })),
+            ],
+        };
+    });
+}
+
 /**
  * Build the headers and JSON body of a chat request. The auth header is
  * omitted when the API key is empty. Content-Type is left to the caller,
@@ -187,14 +296,17 @@ export function isConfigured(settings, provider) {
  * @param {string} protocol - PROTOCOL_OPENAI or PROTOCOL_ANTHROPIC
  * @param {string} model - model name
  * @param {string} apiKey - API key, may be empty
- * @param {{role: string, content: string}[]} messages - chat history
+ * @param {object[]} messages - chat history: {role: 'user' or 'assistant',
+ *   content}, a user's with {images: [{type, data}]} (data in base64) when it
+ *   has images, with {toolCalls, native} from parseResponse() when the model
+ *   called tools, and then {role: 'tool', id, content, isError} for each
+ * @param {object} [options]
+ * @param {object[]} [options.tools] - {name, description, inputSchema} of each
+ * @param {string} [options.system] - instructions for the model
  * @returns {{headers: string[][], body: string}} the request parts
  */
-export function buildRequest(protocol, model, apiKey, messages) {
-    let history = (messages || []).map(m => ({
-        role: m.role === 'user' ? 'user' : 'assistant',
-        content: m.content,
-    }));
+export function buildRequest(protocol, model, apiKey, messages, {tools = [], system = ''} = {}) {
+    messages = messages || [];
     let headers = [];
 
     if (protocol === PROTOCOL_ANTHROPIC) {
@@ -205,8 +317,16 @@ export function buildRequest(protocol, model, apiKey, messages) {
             headers,
             body: JSON.stringify({
                 model,
-                max_tokens: ANTHROPIC_MAX_TOKENS,
-                messages: history,
+                max_tokens: tools.length ? ANTHROPIC_MAX_TOKENS_TOOLS : ANTHROPIC_MAX_TOKENS,
+                ...system ? {system} : {},
+                messages: anthropicMessages(messages, model),
+                ...tools.length ? {
+                    tools: tools.map(t => ({
+                        name: t.name,
+                        description: t.description,
+                        input_schema: toolSchema(t),
+                    })),
+                } : {},
             }),
         };
     }
@@ -218,9 +338,32 @@ export function buildRequest(protocol, model, apiKey, messages) {
         body: JSON.stringify({
             model,
             stream: false,
-            messages: history,
+            messages: [
+                ...system ? [{role: 'system', content: system}] : [],
+                ...openaiMessages(messages, model),
+            ],
+            ...tools.length ? {
+                tools: tools.map(t => ({
+                    type: 'function',
+                    function: {
+                        name: t.name,
+                        description: t.description,
+                        parameters: toolSchema(t),
+                    },
+                })),
+            } : {},
         }),
     };
+}
+
+// null when the model wrote something that is no JSON object
+function parseArguments(text) {
+    try {
+        let value = typeof text === 'string' ? JSON.parse(text || '{}') : text ?? {};
+        return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+    } catch (e) {
+        return null;
+    }
 }
 
 function errorMessage(data) {
@@ -245,9 +388,12 @@ function errorMessage(data) {
  * @param {string} protocol - PROTOCOL_OPENAI or PROTOCOL_ANTHROPIC
  * @param {number} status - HTTP status code
  * @param {string} text - response body
- * @returns {{content: string|null, error: string|null}} the reply or error
+ * @param {string} [model] - that was asked
+ * @returns {{content: string|null, error: string|null}} the reply or error.
+ *   When the model calls tools also toolCalls, {id, name, arguments} of each
+ *   with null for unusable arguments, and `native` for buildRequest()
  */
-export function parseResponse(protocol, status, text) {
+export function parseResponse(protocol, status, text, model = '') {
     let data = null;
     try {
         data = JSON.parse(text);
@@ -266,6 +412,9 @@ export function parseResponse(protocol, status, text) {
         return {content: null, error: message};
 
     let content = '';
+    let toolCalls = [];
+    let native = null;
+    let cut = false;
     if (protocol === PROTOCOL_ANTHROPIC) {
         // Join the text blocks; compatible servers may put other block
         // types (such as thinking) before the text.
@@ -274,14 +423,266 @@ export function parseResponse(protocol, status, text) {
                 .filter(block => block?.type === 'text' && typeof block.text === 'string')
                 .map(block => block.text)
                 .join('');
+            toolCalls = data.content
+                .filter(block => block?.type === 'tool_use' && block.id && block.name)
+                .map(block => ({
+                    id: block.id, name: block.name, arguments: parseArguments(block.input),
+                }));
+            native = {protocol, model, content: data.content};
+            cut = data.stop_reason === 'max_tokens';
         }
     } else {
-        let value = data.choices?.[0]?.message?.content;
-        if (typeof value === 'string')
-            content = value;
+        let reply = data.choices?.[0]?.message;
+        if (typeof reply?.content === 'string')
+            content = reply.content;
+        if (Array.isArray(reply?.tool_calls)) {
+            toolCalls = reply.tool_calls
+                .filter(call => call?.function?.name)
+                .map((call, i) => ({
+                    // Some servers leave it out
+                    id: call.id || `call_${i}_${Date.now()}`,
+                    name: call.function.name,
+                    arguments: parseArguments(call.function.arguments),
+                }));
+        }
+        native = {protocol, model, reasoning: reply?.reasoning_content};
+        cut = data.choices?.[0]?.finish_reason === 'length';
+    }
+
+    if (toolCalls.length > 0) {
+        // Half a command may do something else
+        if (cut)
+            return {content: null, error: 'The reply was too long'};
+        return {content, error: null, toolCalls, native};
     }
 
     if (!content)
         return {content: null, error: 'Empty response from server'};
     return {content, error: null};
+}
+
+// ----------------------------------------------------------------------
+// Searching the internet with the provider itself
+// ----------------------------------------------------------------------
+
+// The model of OpenAI that searches before it answers
+export const OPENAI_SEARCH_MODEL = 'gpt-5-search-api';
+// The tool of Anthropic that searches on its servers
+export const ANTHROPIC_SEARCH_TOOL = 'web_search_20250305';
+const SEARCH_MAX_TOKENS = 2048;
+const SEARCH_MAX_USES = 3;
+const SEARCH_PROMPT = 'Search the internet for the following, and report briefly what you ' +
+    'found, with the facts, numbers and dates that matter:\n\n';
+
+/**
+ * @param {string} provider - provider key
+ * @returns {boolean} whether it can search the internet by itself. Only the
+ *   two whose own API is known: a compatible one may not have it.
+ */
+export function providerSearches(provider) {
+    return provider === 'openai' || provider === 'anthropic';
+}
+
+/**
+ * @param {string} protocol
+ * @param {string} model - of the chat, used by Anthropic
+ * @param {string} apiKey
+ * @param {string} query
+ * @returns {{headers: string[][], body: string}}
+ */
+export function buildSearchRequest(protocol, model, apiKey, query) {
+    const messages = [{role: 'user', content: SEARCH_PROMPT + query}];
+    if (protocol === PROTOCOL_ANTHROPIC) {
+        return {
+            headers: [['anthropic-version', ANTHROPIC_VERSION], ...apiKey ? [['x-api-key', apiKey]] : []],
+            body: JSON.stringify({
+                model,
+                max_tokens: SEARCH_MAX_TOKENS,
+                messages,
+                tools: [{type: ANTHROPIC_SEARCH_TOOL, name: 'web_search', max_uses: SEARCH_MAX_USES}],
+            }),
+        };
+    }
+    return {
+        headers: apiKey ? [['Authorization', `Bearer ${apiKey}`]] : [],
+        body: JSON.stringify({model: OPENAI_SEARCH_MODEL, web_search_options: {}, messages}),
+    };
+}
+
+function withSources(text, sources) {
+    const seen = new Set();
+    const lines = [];
+    for (const {url, title} of sources) {
+        if (typeof url !== 'string' || !/^https?:\/\//.test(url) || seen.has(url))
+            continue;
+        seen.add(url);
+        lines.push(typeof title === 'string' && title.trim() ? `- ${title.trim()}: ${url}` : `- ${url}`);
+    }
+    return lines.length ? `${text}\n\nSources:\n${lines.join('\n')}` : text;
+}
+
+/**
+ * @param {string} protocol
+ * @param {number} status - HTTP status
+ * @param {string} text - the body of the reply
+ * @returns {{content: ?string, error: ?string}} what was found, with its sources
+ */
+export function parseSearchResponse(protocol, status, text) {
+    let data;
+    try {
+        data = JSON.parse(text);
+    } catch (e) {
+        return {content: null, error: `HTTP ${status}`};
+    }
+    if (status !== 200 || data?.error) {
+        const message = data?.error?.message ?? data?.error;
+        return {content: null, error: typeof message === 'string' ? message : `HTTP ${status}`};
+    }
+    let answer = '', sources = [];
+    if (protocol === PROTOCOL_ANTHROPIC) {
+        for (const block of Array.isArray(data?.content) ? data.content : []) {
+            if (block?.type === 'text' && typeof block.text === 'string')
+                answer += block.text;
+            else if (block?.type === 'web_search_tool_result' && Array.isArray(block.content))
+                sources.push(...block.content.filter(result => result?.type === 'web_search_result'));
+        }
+    } else {
+        const message = data?.choices?.[0]?.message;
+        answer = typeof message?.content === 'string' ? message.content : '';
+        for (const note of Array.isArray(message?.annotations) ? message.annotations : []) {
+            if (note?.url_citation)
+                sources.push(note.url_citation);
+        }
+    }
+    answer = answer.trim();
+    if (!answer)
+        return {content: null, error: 'The search gave nothing'};
+    return {content: withSources(answer, sources), error: null};
+}
+
+// ----------------------------------------------------------------------
+// Voice input: what was said, as text
+// ----------------------------------------------------------------------
+export const TRANSCRIBE_ENDPOINT = 'https://api.openai.com/v1/audio/transcriptions';
+export const TRANSCRIBE_MODEL = 'whisper-1';
+// The provider whose key it needs, whichever is used for the chat
+export const TRANSCRIBE_PROVIDER = 'openai';
+
+/**
+ * @param {number} status - HTTP status
+ * @param {string} text - the body of the reply
+ * @returns {{text: ?string, error: ?string}} text is '' when nothing was said
+ */
+export function parseTranscription(status, text) {
+    let data;
+    try {
+        data = JSON.parse(text);
+    } catch (e) {
+        return {text: null, error: `HTTP ${status}`};
+    }
+    if (status !== 200 || data?.error) {
+        const message = data?.error?.message ?? data?.error;
+        return {text: null, error: typeof message === 'string' ? message : `HTTP ${status}`};
+    }
+    if (typeof data?.text !== 'string')
+        return {text: null, error: 'No text in the reply'};
+    return {text: data.text.trim(), error: null};
+}
+
+// The languages the voice input can be set to: others are guessed
+export const VOICE_LANGUAGES = ['id', 'en'];
+// Languages not written in Latin letters: text in their letters is expected
+const OTHER_SCRIPTS = new Set(['ar', 'bg', 'bn', 'el', 'fa', 'he', 'hi', 'ja', 'ka', 'km',
+    'ko', 'lo', 'my', 'ne', 'ru', 'sr', 'ta', 'te', 'th', 'uk', 'ur', 'zh']);
+
+/**
+ * @param {object} settings - of chatbot.json
+ * @returns {string} the language the user speaks, '' to have it guessed
+ */
+export function voiceLanguage(settings) {
+    const language = settings?.voiceLanguage;
+    return VOICE_LANGUAGES.includes(language) ? language : '';
+}
+
+/**
+ * The language of the desktop, out of names as `id_ID.UTF-8`.
+ *
+ * @param {string[]} names
+ * @returns {string} as `id`, or ''
+ */
+export function localeLanguage(names) {
+    for (const name of names ?? []) {
+        const match = /^([a-z]{2,3})(?:[_.@]|$)/.exec(String(name));
+        if (match)
+            return match[1];
+    }
+    return '';
+}
+
+/**
+ * Whether what was said came back in the letters of a language that the user
+ * most likely does not speak: the language was guessed wrong. It is asked
+ * again then, in the language of the desktop.
+ *
+ * @param {string} text - what was heard
+ * @param {string} language - of the desktop
+ * @returns {boolean}
+ */
+export function heardWrongScript(text, language) {
+    if (!language || OTHER_SCRIPTS.has(language))
+        return false;
+    return /(?!\p{Script=Latin})\p{L}/u.test(String(text ?? ''));
+}
+
+/**
+ * Words that tell which language to expect, and how names are written: what
+ * the user wrote last in the chat.
+ *
+ * @param {object[]} items - of the chat
+ * @returns {string}
+ */
+export function voicePrompt(items) {
+    const texts = (items ?? []).filter(item => item?.type === 'user' &&
+        typeof item.text === 'string' && !heardWrongScript(item.text, 'en'))
+        .slice(-3).map(item => item.text.replace(/\s+/g, ' ').trim());
+    return texts.join(' ').slice(-300);
+}
+
+/**
+ * The providers that are set up: a built-in one has its key, a custom one its
+ * address and model.
+ *
+ * @param {object} settings - of chatbot.json
+ * @returns {string[]} their keys, in the order of PROVIDERS
+ */
+export function configuredProviders(settings) {
+    return Object.keys(PROVIDERS).filter(provider => isConfigured(settings, provider));
+}
+
+/**
+ * What the chat can switch to: the models of each provider that is set up.
+ * The provider in use is among them also when it is not set up, so that the
+ * chat shows what it has.
+ *
+ * @param {object} settings - of chatbot.json
+ * @returns {object[]} {provider, providerName, models} of each
+ */
+export function modelChoices(settings) {
+    const current = settings?.provider;
+    return Object.keys(PROVIDERS)
+        .filter(provider => provider === current || isConfigured(settings, provider))
+        .map(provider => {
+            const custom = customEndpointConfig(settings, provider).model;
+            return {
+                provider,
+                providerName: PROVIDERS[provider].name,
+                models: isCustomProvider(provider) ? [custom].filter(Boolean) : PROVIDERS[provider].models,
+            };
+        })
+        .filter(choice => choice.models.length > 0);
+}
+
+/** Whether what was said can be made into text: that needs the key of OpenAI. */
+export function canTranscribe(settings) {
+    return resolveApiKey(settings, TRANSCRIBE_PROVIDER).trim().length > 0;
 }

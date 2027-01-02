@@ -24,6 +24,7 @@ import Mtk from 'gi://Mtk';
 import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import { CHAT_KEYS, opensOnPress } from './chatVoice.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { _ } from './translations.js';
@@ -35,10 +36,15 @@ import { OverviewPanel } from './overviewPanel.js';
 import { WorkspaceGlance } from './workspaceGlance.js';
 import { MonitorWorkspaces } from './monitorWorkspaces.js';
 import { hiddenWindows } from './monitorRows.js';
+import { NOTCH_ADJUSTMENTS, adjustNotch } from './notch.js';
 import { findNotch } from './notchMonitor.js';
-import { panelHeightCss, withPanelStyle } from './panelHeight.js';
+import { getPanelEnds, SplitPanel, splitPanelCss } from './splitPanel.js';
+import { getPanelHeightAdjust, panelHeightCss, panelMarginCss, withPanelStyle } from './panelHeight.js';
 import { repairLeftoverPortal } from './sessionRepair.js';
 import { connectClickHandler } from './touch-helper.js';
+import { AgentService } from './agentService.js';
+import { AgentPill } from './agentPill.js';
+import { BarMenus } from './barMenu.js';
 import {
     POWER_INDICATOR_RETRY_MS,
     POWER_INDICATOR_MAX_RETRIES,
@@ -54,6 +60,10 @@ const RIVALS_CHECK_MS = 300;
 const POSTURE_BUS_NAME = 'com.github.blankon.praya';
 const POSTURE_SERVICE_INTERFACE = 'com.github.blankon.Praya.Posture';
 const POSTURE_SERVICE_PATH = '/com/github/blankon/Praya/Posture';
+
+const LOCATE_POINTER_KEY = 'locate-pointer-key';
+// Where the setting of the user cannot be read
+const CHAT_KEY = CHAT_KEYS[0];
 
 export default class PrayaExtension extends Extension {
     enable() {
@@ -211,6 +221,7 @@ export default class PrayaExtension extends Extension {
             });
         });
         Main.panel._rightBox.add_child(this._showDesktopHoverArea);
+        this._applyShowDesktopButton();
         GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._setShowDesktopWallpaper();
             return GLib.SOURCE_REMOVE;
@@ -231,6 +242,18 @@ export default class PrayaExtension extends Extension {
 
         // Move date/time to the right (left of quick settings)
         this._moveDateTimeToRight();
+
+        // AI agents, left of everything else on the right. The service may
+        // still be there from before the screen was locked (see disable()).
+        this._agentService ??= new AgentService();
+        this._agentPill = new AgentPill(this._agentService,
+            `${this.path}/assets`, () => this._taskbar?.updateMaxWidth(),
+            this._isNextGen());
+        this._agentPill.hoverActivate = this._servicesConfig.agentsHoverActivate || false;
+        this._agentPill.getRoom = () => this._getEndSideRoom();
+        Main.panel._rightBox.insert_child_at_index(this._agentPill, 0);
+
+        this._applyNextGen();
 
         // Setup hover trigger for quick settings
         this._setupQuickSettingsHover();
@@ -288,12 +311,21 @@ export default class PrayaExtension extends Extension {
             showDesktopHoverActivate: false,
             calendarHoverActivate: false,
             quickAccessHoverActivate: false,
+            agentsHoverActivate: false,
+            nextGenPreview: false,
             floatingPanel: true,
             panelPosition: 'top',
             panelOpacity: 100,
-            panelHeight: 100,
+            panelHeightAdjust: 0,
             taskbarAvoidNotch: false,
+            notchWidthAdjust: 0,
+            panelMarginAdjust: 0,
+            panelCornerAdjust: 0,
+            notchTopCornerAdjust: 0,
+            notchBottomCornerAdjust: 0,
             appIndicators: true,
+            appIndicatorLimit: 0,
+            showDesktopButton: true,
             workspacePreviews: true,
             monitorWorkspaces: true,
             searchEngine: 'google',
@@ -425,17 +457,29 @@ export default class PrayaExtension extends Extension {
             this._applyPanelOpacity();
         }
 
-        // Apply panel height change
-        if (oldConfig.panelHeight !== newConfig.panelHeight)
+        // Apply panel height and side margin change
+        if (getPanelHeightAdjust(oldConfig) !== getPanelHeightAdjust(newConfig) ||
+            oldConfig.panelMarginAdjust !== newConfig.panelMarginAdjust ||
+            oldConfig.floatingPanel !== newConfig.floatingPanel)
             this._applyPanelHeight();
 
-        // Apply taskbar around the notch change
-        if (oldConfig.taskbarAvoidNotch !== newConfig.taskbarAvoidNotch)
+        // Apply changes of the Macbook Settings
+        if (['taskbarAvoidNotch', ...Object.keys(NOTCH_ADJUSTMENTS)]
+            .some(key => oldConfig[key] !== newConfig[key]))
             this._applyNotch();
 
         // Apply app indicators change
         if (oldConfig.appIndicators !== newConfig.appIndicators)
             this._applyAppIndicators();
+        this._indicatorOverflow?.setLimit(newConfig.appIndicatorLimit);
+
+        // Apply Next Gen Praya Preview change
+        if (oldConfig.nextGenPreview !== newConfig.nextGenPreview)
+            this._applyNextGen();
+
+        // Apply show desktop button change
+        if (oldConfig.showDesktopButton !== newConfig.showDesktopButton)
+            this._applyShowDesktopButton();
 
         // Apply workspace previews change
         if (oldConfig.workspacePreviews !== newConfig.workspacePreviews)
@@ -480,6 +524,8 @@ export default class PrayaExtension extends Extension {
         if (oldConfig.quickAccessHoverActivate !== newConfig.quickAccessHoverActivate) {
             this._quickAccessHoverActivate = newConfig.quickAccessHoverActivate || false;
         }
+        if (this._agentPill)
+            this._agentPill.hoverActivate = newConfig.agentsHoverActivate || false;
 
         // Apply posture service toggle
         if (oldConfig.posture !== newConfig.posture) {
@@ -498,6 +544,11 @@ export default class PrayaExtension extends Extension {
     _onChatbotConfigChanged() {
         if (this._indicator && this._indicator._chatbotSettings) {
             this._indicator._chatbotSettings.reload();
+        }
+        // Another key for the chat was chosen
+        if (this._chatKeyName && this._mutterSettings && this._getChatKey() !== this._chatKeyName) {
+            this._removeChatKey();
+            this._setupChatKey();
         }
         log('Praya: Chatbot config reloaded');
     }
@@ -731,22 +782,38 @@ export default class PrayaExtension extends Extension {
         this._applyPopupOpacity(percent);
     }
 
-    // The panel has a single inline style, holding both its background
-    // alpha and its height.
+    // The panel has a single inline style, holding its background alpha, its
+    // height and its side margins.
     _applyPanelStyle(alpha) {
-        let background = alpha >= 1
+        // GNOME makes the panel fully see-through in the overview. In the notch
+        // style it keeps its background, as it is one shape with the menu.
+        let color = `rgba(0, 0, 0, ${alpha.toFixed(2)})`;
+        let background = alpha >= 1 && !this._isNextGen()
             ? ''
-            : `background-color: rgba(0, 0, 0, ${alpha.toFixed(2)});`;
+            : `background-color: ${color};`;
+        if (this._splitPanel) {
+            background = splitPanelCss(color);
+            this._splitPanel.setKeptInOverview(alpha < 1 || this._isNextGen());
+        }
 
         // Drop our own height first, to read the one from the theme.
         this._panelStyle = '';
         Main.panel.set_style(background || null);
+        let theme = Main.panel.get_theme_node();
+        // In one piece it has to cover the notch and the rows beside it. In two
+        // it ends where the notch does.
+        let minHeight = this._splitPanel
+            ? this._notch.edges.bottom - theme.get_margin(St.Side.TOP)
+            : this._notch?.height;
         let height = panelHeightCss(
-            Main.panel.get_theme_node().get_length('height'),
-            this._servicesConfig?.panelHeight,
+            theme.get_length('height'),
+            getPanelHeightAdjust(this._servicesConfig),
             St.ThemeContext.get_for_stage(global.stage).scale_factor,
-            this._notch?.height);
-        this._panelStyle = background + height;
+            minHeight);
+        let margin = this._servicesConfig?.floatingPanel ? panelMarginCss(
+            theme.get_margin(St.Side.LEFT), this._servicesConfig.panelMarginAdjust,
+            St.ThemeContext.get_for_stage(global.stage).scale_factor) : '';
+        this._panelStyle = background + height + margin;
         this._restorePanelStyle();
     }
 
@@ -758,11 +825,40 @@ export default class PrayaExtension extends Extension {
             Main.panel.set_style(wanted);
     }
 
-    // Apply the panelHeight setting, and move what depends on the height.
+    // Apply the panelHeightAdjust setting, and move what depends on the height.
     _applyPanelHeight() {
         this._applyPanelOpacity();
         this._applyPanelPosition(this._panelPosition || 'top');
         this._updateAllWindowsIconGeometry();
+    }
+
+    // "Next Gen Praya Preview": the menus in the panel, and the Praya menu,
+    // look like a notch
+    _isNextGen() {
+        return this._servicesConfig?.nextGenPreview === true;
+    }
+
+    _applyNextGen() {
+        let enabled = this._isNextGen();
+        this._agentPill?.setNotchStyle(enabled);
+        this._indicator?.setNotchStyle(enabled);
+        this._taskbar?.setNotchStyle(enabled);
+        if (enabled) {
+            // All menus in the panel, except our own
+            this._barMenus ??= new BarMenus(['praya-indicator']);
+        } else {
+            this._barMenus?.destroy();
+            this._barMenus = null;
+        }
+        this._applyPanelOpacity();
+    }
+
+    // Show or hide the show desktop button at the far right
+    _applyShowDesktopButton() {
+        if (!this._showDesktopHoverArea)
+            return;
+        this._showDesktopHoverArea.visible = this._servicesConfig?.showDesktopButton !== false;
+        this._taskbar?.updateMaxWidth();
     }
 
     // Previews of the workspaces while switching between them
@@ -785,31 +881,69 @@ export default class PrayaExtension extends Extension {
     async _applyAppIndicators() {
         let wanted = () => this._isEnabled && this._servicesConfig?.appIndicators !== false;
         if (!wanted()) {
-            this._appIndicators?.disable();
+            this._removeAppIndicators();
             return;
         }
         try {
             let { AppIndicators } = await import('./appindicator/manager.js');
+            let { IndicatorOverflow } = await import('./appindicator/overflow.js');
             // Praya may have been turned off while loading.
             if (!wanted())
                 return;
             // One for as long as the shell runs, also while Praya is off.
             this._appIndicators ??= new AppIndicators(this);
             this._appIndicators.enable();
+            this._indicatorOverflow ??= new IndicatorOverflow(
+                this._servicesConfig?.appIndicatorLimit,
+                () => this._taskbar?.updateMaxWidth());
         } catch (e) {
             logError(e, 'Praya: could not show app indicators');
         }
+    }
+
+    _removeAppIndicators() {
+        this._indicatorOverflow?.destroy();
+        this._indicatorOverflow = null;
+        this._appIndicators?.disable();
     }
 
     // Apply the taskbarAvoidNotch setting: the taskbar continues on the other
     // side of the notch, and the panel is tall enough to cover it.
     _applyNotch() {
         let hadNotch = !!this._notch;
-        this._notch = this._servicesConfig?.taskbarAvoidNotch &&
+        let notch = this._servicesConfig?.taskbarAvoidNotch &&
             this._panelPosition !== 'bottom' ? findNotch() : null;
-        this._taskbar?.setNotch(this._notch);
+        this._notch = notch && adjustNotch(notch, this._servicesConfig);
+        this._applySplitPanel();
         if (hadNotch || this._notch)
             this._applyPanelHeight();
+    }
+
+    // A floating panel ends at the notch, and goes on after it
+    _applySplitPanel() {
+        let notch = this._servicesConfig?.floatingPanel && this._panelPosition !== 'bottom'
+            ? this._notch : null;
+        if ((this._splitPanel?.notch ?? null) !== (notch ?? null)) {
+            this._splitPanel?.destroy();
+            this._splitPanel = notch ? new SplitPanel(notch, this._indicator) : null;
+            this._applyPanelOpacity();
+        }
+        this._taskbar?.setNotch(this._notch);
+        this._agentPill?.queueFit();
+    }
+
+    // How wide the end side of the panel may be before it is under the notch.
+    // GNOME itself lets it grow to the middle.
+    _getEndSideRoom() {
+        let monitor = Main.layoutManager.primaryMonitor;
+        if (!this._notch || !monitor)
+            return Infinity;
+        let rtl = Main.panel.get_text_direction() === Clutter.TextDirection.RTL;
+        if (this._splitPanel) {
+            let { left, right } = getPanelEnds(rtl ? -Infinity : Infinity);
+            return right - left;
+        }
+        return rtl ? this._notch.left : monitor.width - this._notch.right;
     }
 
     _watchPanelStyle() {
@@ -858,17 +992,12 @@ export default class PrayaExtension extends Extension {
 
     // Apply the same alpha to the backgrounds of GNOME Shell popups: the
     // calendar/notifications menu, the quick-settings menu, and the desktop
-    // right-click menu. Text and controls stay fully opaque.
+    // right-click menu. Text and controls stay fully opaque. In the notch
+    // style the first two have the panel's own background (barMenu.js).
     _applyPopupOpacity(percent) {
         let alpha = percent >= 100 ? 1.0 : percent / 100;
 
         let boxes = [];
-        let status = Main.panel.statusArea;
-        if (status.dateMenu?.menu?.box)
-            boxes.push(status.dateMenu.menu.box);
-        if (status.quickSettings?.menu?.box)
-            boxes.push(status.quickSettings.menu.box);
-
         for (let manager of Main.layoutManager._bgManagers || []) {
             let menu = manager.backgroundActor?._backgroundMenu;
             if (menu?.box)
@@ -877,6 +1006,10 @@ export default class PrayaExtension extends Extension {
 
         for (let box of boxes)
             this._applyOpacity(box, '54, 54, 58', alpha);
+
+        let { dateMenu, quickSettings } = Main.panel.statusArea;
+        for (let button of [dateMenu, quickSettings])
+            this._applyOpacity(button?.menu?.box, '54, 54, 58', this._isNextGen() ? 1.0 : alpha);
     }
 
     _applyPanelPosition(position) {
@@ -891,6 +1024,7 @@ export default class PrayaExtension extends Extension {
         } else {
             Main.panel.remove_style_class_name('praya-floating-panel');
         }
+        this._applySplitPanel();
 
         if (position === 'bottom') {
             // Defer so panelBox.height reflects CSS margins after layout settles
@@ -1173,6 +1307,7 @@ export default class PrayaExtension extends Extension {
         this._mutterSettings = new Gio.Settings({schema_id: 'org.gnome.mutter'});
         this._originalOverlayKey = this._mutterSettings.get_string('overlay-key');
         this._mutterSettings.set_string('overlay-key', 'Super_L');
+        this._setupChatKey();
 
         // Override the overview toggle so pressing the Super key
         // opens the Praya panel instead of GNOME Activities Overview.
@@ -1240,6 +1375,7 @@ export default class PrayaExtension extends Extension {
         this._removeAltOverview();
 
         // Restore original overlay-key
+        this._removeChatKey();
         if (this._mutterSettings && this._originalOverlayKey !== undefined) {
             this._mutterSettings.set_string('overlay-key', this._originalOverlayKey);
             this._mutterSettings = null;
@@ -1250,6 +1386,116 @@ export default class PrayaExtension extends Extension {
             Main.overview.toggle = this._originalOverviewToggle;
             this._originalOverviewToggle = null;
         }
+    }
+
+    // The right Super key, tapped alone, opens the AI chat; the left one opens
+    // the menu. A key by itself cannot be grabbed, but Mutter knows one more
+    // that acts when tapped alone: the key that shows where the pointer is.
+    _getChatKey() {
+        return this._indicator?._chatbotSettings?.chatKey ?? CHAT_KEY;
+    }
+
+    _setupChatKey() {
+        let key = this._chatKeyName = this._getChatKey();
+        // While the shell starts a key alone cannot be grabbed yet
+        if (Main.layoutManager._startingUp) {
+            Main.layoutManager.connectObject('startup-complete', () => {
+                Main.layoutManager.disconnectObject(this._chatKeyStartup);
+                if (this._chatKeyStartup)
+                    this._setupChatKey();
+            }, this._chatKeyStartup = {});
+            return;
+        }
+        this._chatKeyStartup = null;
+        // The key itself, where GNOME lets it be grabbed: that tells when it
+        // is pressed, so that holding it can start the voice input
+        try {
+            // Left there by an earlier version or after a crash, it keeps the
+            // key to itself, until a moment after it is taken away
+            if (!this._chatKeyRetried &&
+                this._mutterSettings.settings_schema.has_key(LOCATE_POINTER_KEY) &&
+                CHAT_KEYS.includes(this._mutterSettings.get_string(LOCATE_POINTER_KEY))) {
+                this._mutterSettings.reset(LOCATE_POINTER_KEY);
+                this._chatKeyRetried = true;
+                this._chatKeyRetryId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
+                    this._chatKeyRetryId = 0;
+                    this._setupChatKey();
+                    return GLib.SOURCE_REMOVE;
+                });
+                return;
+            }
+            this._chatKeyRetried = false;
+            // Alt and Ctrl are held for shortcuts: those act when tapped alone
+            let action = opensOnPress(key)
+                ? global.display.grab_accelerator(key, Meta.KeyBindingFlags.NONE)
+                : Meta.KeyBindingAction.NONE;
+            if (action !== Meta.KeyBindingAction.NONE) {
+                this._chatKeyAction = action;
+                Main.wm.allowKeybinding(
+                    Meta.external_binding_name_for_action(action), Shell.ActionMode.ALL);
+                this._chatKeyPressedId = global.display.connect('accelerator-activated',
+                    (_display, activated) => {
+                        if (activated === this._chatKeyAction)
+                            this._indicator?.chatKeyPressed();
+                    });
+                return;
+            }
+        } catch (e) {
+            log(`Praya: the key for the AI chat cannot be grabbed: ${e.message}`);
+            this._ungrabChatKey();
+        }
+        // Otherwise only a tap of it, told when it is let go
+        try {
+            if (!this._mutterSettings.settings_schema.has_key(LOCATE_POINTER_KEY))
+                return;
+            // Someone who uses that feature keeps its key
+            let desktop = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+            if (desktop.get_boolean('locate-pointer'))
+                return;
+            this._chatKeyId = global.connect('locate-pointer', () => {
+                // Comes twice while something has the keyboard
+                let now = GLib.get_monotonic_time();
+                if (now - (this._chatKeyTime ?? 0) < 300 * 1000)
+                    return;
+                this._chatKeyTime = now;
+                this._indicator?.toggleChat();
+            });
+            this._originalLocateKey = this._mutterSettings.get_string(LOCATE_POINTER_KEY);
+            this._mutterSettings.set_string(LOCATE_POINTER_KEY, key);
+        } catch (e) {
+            log(`Praya: no key for the AI chat: ${e.message}`);
+        }
+    }
+
+    _ungrabChatKey() {
+        if (this._chatKeyPressedId)
+            global.display.disconnect(this._chatKeyPressedId);
+        this._chatKeyPressedId = 0;
+        if (this._chatKeyAction)
+            global.display.ungrab_accelerator(this._chatKeyAction);
+        this._chatKeyAction = 0;
+    }
+
+    _removeChatKey() {
+        if (this._chatKeyStartup)
+            Main.layoutManager.disconnectObject(this._chatKeyStartup);
+        this._chatKeyStartup = null;
+        if (this._chatKeyRetryId)
+            GLib.source_remove(this._chatKeyRetryId);
+        this._chatKeyRetryId = 0;
+        this._chatKeyRetried = false;
+        this._ungrabChatKey();
+        if (this._chatKeyId)
+            global.disconnect(this._chatKeyId);
+        this._chatKeyId = 0;
+        if (this._originalLocateKey === undefined || !this._mutterSettings)
+            return;
+        // Ours was still there after a crash: back to what GNOME has
+        if (CHAT_KEYS.includes(this._originalLocateKey))
+            this._mutterSettings.reset(LOCATE_POINTER_KEY);
+        else
+            this._mutterSettings.set_string(LOCATE_POINTER_KEY, this._originalLocateKey);
+        this._originalLocateKey = undefined;
     }
 
     _setupKeybinding() {
@@ -1634,6 +1880,7 @@ export default class PrayaExtension extends Extension {
         if (this._indicator && this._indicator._panelVisible) {
             this._indicator._hidePanel();
         }
+        this._indicator?.closeChat();
 
         this._blurOverlays = [];
         this._overlayStatusLabels = [];
@@ -2095,6 +2342,10 @@ export default class PrayaExtension extends Extension {
                 rightBox.add_child(dateMenu.container);
         }
 
+        // GNOME's padding adds up where its buttons meet (see stylesheet.css)
+        dateMenu.add_style_class_name('praya-tight');
+        Main.panel.statusArea.quickSettings?.add_style_class_name('praya-tight');
+
         // Remove center box from panel so left box can expand freely
         let panelBox = centerBox.get_parent();
         if (panelBox && panelBox.contains(centerBox)) {
@@ -2299,6 +2550,8 @@ export default class PrayaExtension extends Extension {
             return;
 
         this._cancelDateMenuClose();
+        dateMenu.remove_style_class_name('praya-tight');
+        Main.panel.statusArea.quickSettings?.remove_style_class_name('praya-tight');
 
         let centerBox = Main.panel._centerBox;
         let rightBox = Main.panel._rightBox;
@@ -2628,7 +2881,7 @@ export default class PrayaExtension extends Extension {
         this._unwatchRivals();
 
         this._isEnabled = false;
-        this._appIndicators?.disable();
+        this._removeAppIndicators();
 
         // In the reverse order of enable(): they override some of the same
         // methods, and each gives back what it found
@@ -2685,6 +2938,8 @@ export default class PrayaExtension extends Extension {
             this._monitorsChangedId = null;
         }
         this._removeWorkAreaMargins();
+        this._splitPanel?.destroy();
+        this._splitPanel = null;
         Main.panel.remove_style_class_name('praya-floating-panel');
         Main.panel.set_style(null);
         this._applyPopupOpacity(100);
@@ -2741,6 +2996,18 @@ export default class PrayaExtension extends Extension {
             this._showDesktopHoverArea = null;
             this._showDesktopButton = null;
             this._showDesktopOverlay = null;
+        }
+
+        this._barMenus?.destroy();
+        this._barMenus = null;
+
+        this._agentPill?.destroy();
+        this._agentPill = null;
+        // GNOME also turns extensions off while the screen is locked. Agents
+        // go on working then, so keep listening to them.
+        if (!Main.sessionMode.isLocked) {
+            this._agentService?.destroy();
+            this._agentService = null;
         }
 
         this._taskbarSlide?.destroy();

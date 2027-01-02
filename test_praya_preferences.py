@@ -75,15 +75,49 @@ class StartButtonDefaultsTest(unittest.TestCase):
 
 class PanelHeightTest(unittest.TestCase):
     def test_default_is_the_normal_height(self):
-        self.assertEqual(prefs.DEFAULT_SERVICES_CONFIG['panelHeight'], 100)
+        self.assertEqual(prefs.DEFAULT_SERVICES_CONFIG['panelHeightAdjust'], 0)
+
+    def test_percentage_of_before_becomes_pixels(self):
+        for percent, pixels in ((100, 0), (150, 16), (200, 20), ('tall', 0)):
+            config = prefs._migrate_panel_height(
+                {**prefs.DEFAULT_SERVICES_CONFIG, 'panelHeight': percent})
+            self.assertEqual(config['panelHeightAdjust'], pixels)
+            self.assertNotIn('panelHeight', config)
+        self.assertEqual(
+            prefs._migrate_panel_height({'panelHeightAdjust': -3}), {'panelHeightAdjust': -3})
 
     def test_limits_match_the_shell_side(self):
         with open(os.path.join(_HERE, 'panelHeight.js')) as f:
             js = f.read()
-        for name in ('PANEL_HEIGHT_MIN', 'PANEL_HEIGHT_MAX'):
-            match = re.search(rf'export const {name} = (\d+);', js)
+        for name in ('PANEL_HEIGHT_ADJUST_MIN', 'PANEL_HEIGHT_ADJUST_MAX',
+                     'PANEL_MARGIN_ADJUST_MIN', 'PANEL_MARGIN_ADJUST_MAX'):
+            match = re.search(rf'export const {name} = (-?\d+);', js)
             self.assertIsNotNone(match, name)
             self.assertEqual(getattr(prefs, name), int(match.group(1)))
+
+
+class MacbookTest(unittest.TestCase):
+    def _detect(self, *models):
+        with tempfile.TemporaryDirectory() as d:
+            paths = []
+            for i, model in enumerate(models):
+                paths.append(os.path.join(d, str(i)))
+                if model is not None:
+                    with open(paths[-1], 'wb') as f:
+                        f.write(model)
+            return prefs._is_macbook(paths)
+
+    def test_macbook_pro_and_air(self):
+        self.assertTrue(self._detect(b'MacBook Air (13-inch, M4)\n', None))
+        self.assertTrue(self._detect(b'MacBookPro16,1\n', None))
+        self.assertTrue(self._detect(None, b'Apple MacBook Pro (14-inch, M1 Pro, 2021)\0'))
+        # Only a code in the firmware
+        self.assertTrue(self._detect(b'Mac14,2\n', b'Apple MacBook Air (13-inch, M2, 2022)\0'))
+
+    def test_other_computers(self):
+        for models in ((None, None), (b'20XW004AUS\n', None), (b'Macmini9,1\n', None),
+                       (b'Mac16,10\n', b'Apple Mac mini (M4, 2024)\0'), (b'\xff\xfe', b'')):
+            self.assertFalse(self._detect(*models), models)
 
 
 class NotchTest(unittest.TestCase):
@@ -92,12 +126,30 @@ class NotchTest(unittest.TestCase):
         with open(os.path.join(_HERE, 'extension.js')) as f:
             self.assertIn('taskbarAvoidNotch: false,', f.read())
 
+    def test_adjustments_match_the_shell_side(self):
+        with open(os.path.join(_HERE, 'notch.js')) as f:
+            block = re.search(r'NOTCH_ADJUSTMENTS = \{(.*?)\};', f.read(), re.S).group(1)
+        self.assertEqual(prefs.NOTCH_ADJUSTMENTS,
+                         {k: int(v) for k, v in re.findall(r'(\w+): (\d+),', block)})
+        with open(os.path.join(_HERE, 'extension.js')) as f:
+            js = f.read()
+        for key in (*prefs.NOTCH_ADJUSTMENTS, 'panelMarginAdjust'):
+            self.assertEqual(prefs.DEFAULT_SERVICES_CONFIG[key], 0)
+            self.assertIn(f'{key}: 0,', js)
+
 
 class AppIndicatorsTest(unittest.TestCase):
     def test_on_by_default_on_both_sides(self):
         self.assertIs(prefs.DEFAULT_SERVICES_CONFIG['appIndicators'], True)
         with open(os.path.join(_HERE, 'extension.js')) as f:
             self.assertIn('appIndicators: true,', f.read())
+
+
+class ShowDesktopButtonTest(unittest.TestCase):
+    def test_on_by_default_on_both_sides(self):
+        self.assertIs(prefs.DEFAULT_SERVICES_CONFIG['showDesktopButton'], True)
+        with open(os.path.join(_HERE, 'extension.js')) as f:
+            self.assertIn('showDesktopButton: true,', f.read())
 
 
 class WorkspacePreviewsTest(unittest.TestCase):
@@ -286,6 +338,29 @@ class ChatbotApiKeyTest(unittest.TestCase):
         self.assertEqual(prefs.DEFAULT_CHATBOT_CONFIG['apiKeys'], {})
         self.assertNotIn('apiKey', prefs.DEFAULT_CHATBOT_CONFIG)
 
+
+    def test_agent_setup_texts(self):
+        commands = prefs._agent_code_commands('/opt/my praya/agents')
+        self.assertEqual(commands.splitlines(), [
+            "claude plugin marketplace add '/opt/my praya/agents'",
+            'claude plugin install praya-agents@praya'])
+        entry = prefs._agent_chat_config('/opt/my praya/agents')
+        parsed = json.loads('{%s}' % entry)
+        self.assertEqual(parsed['praya']['args'],
+                         ['-I', '/opt/my praya/agents/claude-chat/praya-agent-mcp.py'])
+        # What is copied is there
+        self.assertTrue(os.path.isfile(os.path.join(
+            prefs.AGENTS_DIR, 'claude-chat', 'praya-agent-mcp.py')))
+        self.assertTrue(os.path.isfile(os.path.join(prefs.AGENTS_DIR, 'README.md')))
+
+    def test_retired_model_is_replaced(self):
+        migrated = prefs._migrate_chatbot_config(
+            {'provider': 'anthropic', 'model': 'claude-sonnet-4-20250514'})
+        self.assertEqual(migrated['model'], 'claude-sonnet-5-6')
+        self.assertIn(migrated['model'], prefs.PROVIDERS['anthropic']['models'])
+        kept = prefs._migrate_chatbot_config({'provider': 'openai', 'model': 'gpt-4o'})
+        self.assertEqual(kept['model'], 'gpt-4o')
+
     def test_migrate_moves_legacy_key_to_active_provider(self):
         migrated = prefs._migrate_chatbot_config({
             'provider': 'openai',
@@ -417,6 +492,91 @@ class ChatbotCustomEndpointTest(unittest.TestCase):
         for url in ['http://localhost:8080/v1', 'http://127.0.0.1:8080/v1',
                     'http://[::1]:8080/v1', 'https://api.example.com/v1', 'nope', '']:
             self.assertFalse(prefs._is_insecure_remote_url(url), url)
+
+
+class McpServersTest(unittest.TestCase):
+    """The MCP servers of the AI chat, as typed and as shown."""
+
+    def test_command(self):
+        self.assertEqual(
+            prefs._mcp_server_entry("  npx -y server '/home/me/My Docs' "),
+            {'command': 'npx', 'args': ['-y', 'server', '/home/me/My Docs']})
+        self.assertEqual(prefs._mcp_server_entry('server'), {'command': 'server', 'args': []})
+
+    def test_url(self):
+        self.assertEqual(prefs._mcp_server_entry(' https://mcp.example.com/mcp '),
+                         {'url': 'https://mcp.example.com/mcp'})
+        self.assertEqual(prefs._mcp_server_entry('http://localhost:3000/mcp'),
+                         {'url': 'http://localhost:3000/mcp'})
+
+    def test_neither(self):
+        for text in ('', '   ', "npx 'unclosed", 'ftp://example.com/x', 'https://a b'):
+            self.assertIsNone(prefs._mcp_server_entry(text), text)
+
+    def test_summary_never_shows_secrets(self):
+        entry = {'command': 'npx', 'args': ['-y', 'a b'], 'env': {'TOKEN': 'secret'}}
+        self.assertEqual(prefs._mcp_server_summary(entry), "npx -y 'a b'")
+        entry = {'url': 'https://x.example/mcp', 'headers': {'Authorization': 'secret'}}
+        self.assertEqual(prefs._mcp_server_summary(entry), 'https://x.example/mcp')
+        self.assertEqual(prefs._mcp_server_summary('odd'), '')
+        self.assertEqual(prefs._mcp_server_summary({'command': 'x', 'args': 'odd'}), 'x')
+
+    def test_typed_and_shown_are_the_same(self):
+        text = "uvx tool --dir '/tmp/a b'"
+        self.assertEqual(prefs._mcp_server_summary(prefs._mcp_server_entry(text)), text)
+
+    def test_load(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'mcp.json')
+            self.assertEqual(prefs._load_mcp_servers(path), {'mcpServers': {}})
+            for text in ('not json', '[1]', '{"mcpServers": 3}'):
+                with open(path, 'w') as f:
+                    f.write(text)
+                self.assertEqual(prefs._load_mcp_servers(path)['mcpServers'], {})
+            with open(path, 'w') as f:
+                f.write('{"mcpServers": {"a": {"command": "x"}}, "other": 1}')
+            self.assertEqual(prefs._load_mcp_servers(path),
+                             {'mcpServers': {'a': {'command': 'x'}}, 'other': 1})
+
+    def test_voice_language_is_guessed_by_default(self):
+        self.assertEqual(prefs.DEFAULT_CHATBOT_CONFIG['voiceLanguage'], '')
+        self.assertEqual(prefs.VOICE_LANGUAGES[0][0], '')
+        self.assertIn('id', [code for code, _name in prefs.VOICE_LANGUAGES])
+
+    def test_providers_that_are_set_up(self):
+        config = {
+            'apiKeys': {'openai': 'k', 'deepseek': ' '},
+            'customEndpoints': {
+                'openai-compatible': {'baseUrl': 'http://localhost:1/v1', 'model': 'm'},
+                'anthropic-compatible': {'baseUrl': '', 'model': 'm'},
+            },
+        }
+        ready = [p for p in prefs.PROVIDERS if prefs._is_configured(config, p)]
+        self.assertEqual(ready, ['openai', 'openai-compatible'])
+        self.assertEqual(prefs._provider_title(config, 'openai'), 'ChatGPT 🔑')
+        self.assertEqual(prefs._provider_title(config, 'deepseek'), 'DeepSeek')
+        self.assertFalse(prefs._is_configured(config, 'nothing'))
+
+    def test_voice_input_needs_the_provider_that_transcribes(self):
+        self.assertTrue(prefs._can_transcribe({'apiKeys': {'openai': 'k'}}))
+        self.assertFalse(prefs._can_transcribe({'apiKeys': {'deepseek': 'k'}}))
+        self.assertFalse(prefs._can_transcribe({}))
+
+    def test_voice_input_is_off_by_default(self):
+        self.assertIs(prefs.DEFAULT_CHATBOT_CONFIG['voiceInput'], False)
+
+    def test_the_key_of_the_chat(self):
+        self.assertEqual(prefs.DEFAULT_CHATBOT_CONFIG['chatKey'], 'Super_R')
+        self.assertEqual([code for code, _name in prefs.CHAT_KEYS],
+                         ['Super_R', 'Alt_R', 'Control_R'])
+
+    def test_not_autonomous_by_default(self):
+        self.assertIs(prefs.DEFAULT_CHATBOT_CONFIG['autonomous'], False)
+
+    def test_tools_are_off_by_default(self):
+        self.assertEqual(prefs.DEFAULT_CHATBOT_CONFIG['tools'],
+                         {'web': False, 'terminal': False, 'gnome': False, 'calendar': False,
+                          'mcp': False})
 
 
 if __name__ == '__main__':

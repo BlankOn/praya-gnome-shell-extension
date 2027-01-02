@@ -36,6 +36,7 @@ export class OverviewPanel {
         this._injections = new InjectionManager();
         this._overrideControls();
         this._keepSwipedWorkspace();
+        this._keepThumbnails();
 
         // Connected after GNOME's own handlers, so these run last.
         this._adjustmentId = this._adjustment.connect('notify::value',
@@ -61,7 +62,40 @@ export class OverviewPanel {
         Main.wm._workspaceAnimation._swipeTracker.disconnect(this._swipeId);
         this._end();
         this._injections.clear();
+        this._dropThumbnails();
         this._indicator = null;
+    }
+
+    // GNOME shows the row of workspaces at the top of the overview only from
+    // three of them on, as the last one is always empty. With two it is shown
+    // here as well: the empty one is where a window can be moved to.
+    _keepThumbnails() {
+        const box = this._controls._thumbnailsBox;
+        // Not the GNOME this was written for: left as it is
+        if (!box || typeof box._shouldShow !== 'boolean')
+            return;
+        this._thumbnailsBox = box;
+        const show = () => {
+            if (global.workspace_manager.n_workspaces > 1 && !box._shouldShow) {
+                box._shouldShow = true;
+                box.notify('should-show');
+            }
+        };
+        // After GNOME decided, which it does for each of these
+        box.connectObject('notify::should-show', show, this);
+        global.workspace_manager.connectObject('notify::n-workspaces', show, this);
+        show();
+    }
+
+    _dropThumbnails() {
+        const box = this._thumbnailsBox;
+        if (!box)
+            return;
+        this._thumbnailsBox = null;
+        box.disconnectObject(this);
+        global.workspace_manager.disconnectObject(this);
+        // As GNOME has it
+        box._updateShouldShow?.();
     }
 
     _overrideControls() {
