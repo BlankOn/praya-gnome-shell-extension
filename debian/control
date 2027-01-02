@@ -9,7 +9,7 @@ Rules-Requires-Root: no
 
 Package: praya-gnome-shell-extension
 Architecture: all
-Depends: gnome-shell (>= 50~), praya-service (>= 1.6.0~), ${misc:Depends}
+Depends: gnome-shell (>= 50~), praya-service (>= 1.6.1~), ${misc:Depends}
 Description: Praya GNOME Shell Extension
  A GNOME Shell extension for BlankOn Linux that provides
  the Praya desktop experience.
@@ -17,8 +17,8 @@ Description: Praya GNOME Shell Extension
 Package: praya-gnome-shell-extension-generic
 Architecture: all
 Depends: gnome-shell (>= 50~), ${misc:Depends}
-Recommends: praya-service (>= 1.6.0~)
-Breaks: praya-service (<< 1.6.0~)
+Recommends: praya-service (>= 1.6.1~)
+Breaks: praya-service (<< 1.6.1~)
 Description: Praya GNOME Shell Extension (generic build)
  A GNOME Shell extension that provides the Praya desktop experience
  for distributions other than BlankOn Linux. It ships the generic

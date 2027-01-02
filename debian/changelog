@@ -1,3 +1,15 @@
+praya-gnome-shell-extension (0.1.61-1) sinambung; urgency=medium
+
+  * AI chat: sending a mail, which asks for each mail, also in autonomous
+    mode, and can open it as a draft in the mail app instead.
+  * AI chat: the provider "Claude Code" can look at the images of a chat,
+    a screenshot included. The chat folds away for a screenshot, with a
+    flash, and opens again.
+  * Voice input: holding the left Super key no longer starts it.
+  * Require praya-service 1.6.1, which can send mail.
+
+ -- BlankOn Linux <blankon-dev@googlegroups.com>  Sat, 02 Jan 2027 20:04:10 +0700
+
 praya-gnome-shell-extension (0.1.60-1) sinambung; urgency=medium
 
   * AI hot key: give Mutter the key by its place on the keyboard, so that the
@@ -5,16 +17,10 @@ praya-gnome-shell-extension (0.1.60-1) sinambung; urgency=medium
   * Experimental AI provider "Claude Code", which asks the claude command of
     the user instead of a server. It gets the tools of the chat as functions,
     through an MCP server that the chat starts with it.
-  * AI chat: tools for contacts, tasks, mail (sending asks for each mail,
-    also in autonomous mode, and can open it as a draft instead), system
-    updates,
+  * AI chat: tools for contacts, tasks, mail (reading only), system updates,
     the pages of GNOME Settings, Wi-Fi networks, timers, windows and
     workspaces, and a picture of the screen. They need the praya-service
     that has them.
-  * AI chat: the provider "Claude Code" can look at the images of a chat,
-    a screenshot included. The chat folds away for a screenshot, with a
-    flash, and opens again.
-  * Voice input: holding the left Super key no longer starts it.
   * AI agents: a Claude Code session with work in the background is shown
     as running, not as done.
   * Search: a typed website address is offered first, to open in the browser.
