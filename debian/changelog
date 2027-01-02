@@ -1,10 +1,5 @@
-praya-gnome-shell-extension (0.1.59-1) sinambung; urgency=medium
+praya-gnome-shell-extension (0.1.60-1) sinambung; urgency=medium
 
-  * Show running AI agents (Claude Code, Claude Chat) in the panel.
-  * AI chat with tools, past chats, voice input, images and files, opened
-    with the right Super, Alt or Ctrl key. It goes on after logging in and
-    can switch between the models of every provider that is set up.
-  * Replace the retired models of Anthropic with the current ones.
   * AI hot key: give Mutter the key by its place on the keyboard, so that the
     right Alt and Ctrl also work in layouts that call them something else.
   * Experimental AI provider "Claude Code", which asks the claude command of
@@ -18,12 +13,24 @@ praya-gnome-shell-extension (0.1.59-1) sinambung; urgency=medium
     as running, not as done.
   * Search: a typed website address is offered first, to open in the browser.
   * AI chat: images of servers that refuse a client without a name are shown.
+  * Preferences: the AI page connects Claude Code and Claude Chat to the
+    panel by itself, and opens the guide for other agents.
+
+ -- BlankOn Linux <blankon-dev@googlegroups.com>  Sat, 02 Jan 2027 19:06:39 +0700
+
+praya-gnome-shell-extension (0.1.59-1) sinambung; urgency=medium
+
+  * Show running AI agents (Claude Code, Claude Chat) in the panel.
+  * AI chat with tools, past chats, voice input, images and files, opened
+    with the right Super, Alt or Ctrl key. It goes on after logging in and
+    can switch between the models of every provider that is set up.
+  * Replace the retired models of Anthropic with the current ones.
   * Next Gen Praya Preview: menus that grow out of the top bar, a floating
     panel in two pieces beside the notch and a Macbook page.
   * Limit how many app indicators the panel shows.
   * Preferences: pages listed at the side, new Taskbar and AI pages. The AI
-    page connects Claude Code and Claude Chat to the panel by itself, and
-    opens the guide for other agents.
+    page guides through connecting Claude Code, Claude Chat and other agents
+    to the panel.
   * Overview: show the row of workspaces from two workspaces on, and slide
     the taskbar along while switching workspaces.
 
